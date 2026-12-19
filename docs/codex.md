@@ -40,11 +40,28 @@ guards, settings, roles and skill sources. Claude Code itself is optional.
 | UserPromptSubmit | Active-task context and execution reminders |
 | apply_patch | Check each add, edit, delete and both paths of a move for frozen surfaces, brief, test scope, writing quality and model routing. One denial blocks the entire patch. |
 | Bash, including exec_command | Protected branches, merge stamp, staged secrets and test removals |
-| spawn_agent | Reject conflicting model overrides for roles and built-ins. |
+| spawn_agent | Reject model and reasoning overrides that conflict with the role. |
 | view_image, shell path arguments and patches | Check direct paths against the project deny rules. |
 
-The seven profiles in `.codex/agents/` inherit the session model by default.
-Keep any user-level subagent model defaults consistent with that choice.
+The CEO uses your active session settings. Codex reads the seven named
+profiles from `.codex/agents/`. Their defaults come from the `codex` section
+of `company/models.json`.
+
+| Role | Model | Reasoning effort |
+| --- | --- | --- |
+| CEO | Inherit | Inherit |
+| Architect | `gpt-6.3-astra` | xhigh |
+| Tech lead | `gpt-6.2-sol` | high |
+| Developer | `gpt-6.2-sol` | medium |
+| QA engineer | `gpt-6.1-terra` | high |
+| Auditor | `gpt-6.2-sol` | xhigh |
+| Docs librarian | `gpt-6-luna` | medium |
+| Ideation strategist | `gpt-6.3-astra` | high |
+
+To customize a role, edit its Codex entry in `company/models.json`, run
+the render command below and restart Codex. Model availability depends on
+your account. Use named roles so Codex applies the pins automatically.
+
 Role-specific editing and delegation limits are instructions in Codex.
 Subagents share their parent's sandbox. The CEO can dispatch a lead's crew
 directly when nested delegation is unavailable. Playwright is configured in
@@ -82,6 +99,7 @@ for an existing installation with local changes.
 
 To verify this branch, run `npm run test:codex` from its checkout. The
 suite drives a real Codex CLI against a local scripted Responses server
-in a disposable project and home. It exercises discovery, context injection,
+in a disposable project and home. It verifies the outgoing model and effort
+for each of the seven roles. It also exercises discovery, context injection,
 tool denials, successful writes, worktrees, merge stamps, install and update.
 It needs no API key. Browser QA and model judgment are outside the fixture.

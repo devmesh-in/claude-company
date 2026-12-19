@@ -1,5 +1,5 @@
 """Test the packaged harness in disposable repos. No Codex account or network."""
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -83,16 +83,63 @@ class Codex(unittest.TestCase):
 
     def test_models(self):
         self.hook("spawn_agent", agent_type="developer")
-        self.hook("spawn_agent", agent_type="developer", model="session-model")
+        self.hook("spawn_agent", agent_type="developer", model="gpt-6.2-sol", reasoning_effort="medium")
         self.hook("spawn_agent", agent_type="developer", model="other", block="developer")
         self.hook("spawn_agent", model="other", block="default")
         self.patch("*** Update File: .claude/agents/developer.md\n@@\n-model: opus\n+model: other",
                    block="contradicts")
         self.patch('*** Update File: .codex/agents/developer.toml\n@@\n+model = "wrong"',
-                   block="inherit")
+                   block="company/models.json")
         self.task("hotfix")
         self.hook("spawn_agent", agent_type="developer", model="other")
         self.assertIn("BYPASS", (self.state / "adherence.log").read_text())
+
+    def test_role_pins(self):
+        routes = {
+            "architect": ("gpt-6.3-astra", "xhigh"),
+            "tech-lead": ("gpt-6.2-sol", "high"),
+            "developer": ("gpt-6.2-sol", "medium"),
+            "qa-engineer": ("gpt-6.1-terra", "high"),
+            "auditor": ("gpt-6.2-sol", "xhigh"),
+            "docs-librarian": ("gpt-6-luna", "medium"),
+            "ideation-strategist": ("gpt-6.3-astra", "high"),
+        }
+        self.assertNotIn("model =", (self.root / ".codex/config.toml").read_text())
+        for role, (model, effort) in routes.items():
+            self.hook("spawn_agent", agent_type=role)
+            self.hook("spawn_agent", agent_type=role, model=model, reasoning_effort=effort)
+        self.hook("spawn_agent", agent_type="auditor", model="session-model", block="gpt-6.2-sol")
+        self.hook("spawn_agent", agent_type="auditor", reasoning_effort="high", block="xhigh")
+        self.hook("spawn_agent", task_name="auditor", block="xhigh")
+        self.hook("spawn_agent", task_name="auditor", model="gpt-6.2-sol", reasoning_effort="xhigh")
+        self.patch('*** Update File: .codex/agents/auditor.toml\n@@\n-model_reasoning_effort = "xhigh"',
+                   block="company/models.json")
+        self.patch('*** Delete File: .codex/agents/auditor.toml', block="company/models.json")
+        profile = self.root / ".codex/agents/auditor.toml"
+        profile.write_text(profile.read_text().replace('"xhigh"', '"high"'))
+        self.hook("spawn_agent", agent_type="auditor", block="xhigh")
+        check = run(self.root, "python3", ".claude/hooks/guard_models.py", "--check")
+        self.assertNotEqual(check.returncode, 0)
+        self.assertIn("xhigh", check.stdout)
+
+    def test_migrate_routing(self):
+        manifest = self.root / "company/models.json"
+        data = json.loads(manifest.read_text())
+        defaults = data.pop("codex")
+        data["custom"] = True
+        manifest.write_text(json.dumps(data))
+        run(self.root, "bash", REPO / "update.sh", "--check", ".", check=True)
+        self.assertNotIn("codex", json.loads(manifest.read_text()))
+        run(self.root, "bash", REPO / "update.sh", ".", check=True)
+        updated = json.loads(manifest.read_text())
+        self.assertEqual(updated["codex"], defaults)
+        self.assertTrue(updated["custom"])
+        updated["codex"]["architect"]["model_reasoning_effort"] = "high"
+        manifest.write_text(json.dumps(updated))
+        run(self.root, "bash", REPO / "update.sh", ".", check=True)
+        self.assertEqual(json.loads(manifest.read_text()), updated)
+        run(self.root, "node", CLI, "render", check=True)
+        self.hook("spawn_agent", agent_type="architect", reasoning_effort="high")
 
     def test_shell(self):
         self.hook("Bash", command="git status")
@@ -134,7 +181,7 @@ class Codex(unittest.TestCase):
         install(self.root)
         role = self.root / ".codex/agents/architect.toml"
         role.write_text('model = "wrong"\n' + role.read_text())
-        self.assertIn("overrides the Codex session", run(self.root, *guard).stdout)
+        self.assertNotEqual(run(self.root, *guard).returncode, 0)
 
     def test_merge_gate(self):
         self.task()
@@ -211,9 +258,20 @@ class Codex(unittest.TestCase):
             description = json.loads(role.read_text().splitlines()[2].split(" = ", 1)[1])
             self.assertIn(json.dumps(description)[1:-1], context, role.stem)
 
-    def run_cli(self, calls, model="gpt-5.5"):
+    def test_real_routing(self):
+        self.task()
+        routes = json.loads((self.root / "company/models.json").read_text())["codex"]
+        for role, pin in routes.items():
+            with self.subTest(role=role):
+                self.run_cli([{
+                    "type": "function_call", "namespace": "multi_agent_v1", "name": "spawn_agent",
+                    "arguments": json.dumps({"agent_type": role, "message": "fixture-" + role}),
+                }], child=pin)
+
+    def run_cli(self, calls, model="gpt-5.5", child=None):
         """Drive the real CLI with a local Responses fixture, including actual file effects."""
         requests = []
+        child_sent = threading.Event()
 
         class Stub(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -221,8 +279,15 @@ class Codex(unittest.TestCase):
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
+                data = json.loads(body)
+                # The parent may request another turn before the child sends
+                # its first request. Keep it open long enough to inspect both.
+                if child and requests and data["model"] == model:
+                    child_sent.wait(4)
                 n = len(requests)
-                requests.append(json.loads(body))
+                requests.append(data)
+                if child and data["model"] != model:
+                    child_sent.set()
                 if n < len(calls):
                     item = dict(calls[n], call_id="call" + str(n))
                 else:
@@ -240,9 +305,8 @@ class Codex(unittest.TestCase):
                     self.wfile.write(("event: " + event["type"] + "\ndata: " +
                                       json.dumps(event) + "\n\n").encode())
 
-        home = self.work / "isolated"
-        home.mkdir()
-        server = HTTPServer(("127.0.0.1", 0), Stub)
+        home = Path(tempfile.mkdtemp(dir=self.work))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
@@ -261,7 +325,14 @@ trust_level = "trusted"
                      "-c", "mcp_servers.playwright.enabled=false", "test",
                      env=env, stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(requests), len(calls) + 1, result.stderr)
+        if child:
+            self.assertEqual(requests[0]["model"], model)
+            spawned = [request for request in requests if request["model"] != model]
+            self.assertTrue(spawned, result.stderr)
+            self.assertEqual(spawned[0]["model"], child["model"])
+            self.assertEqual(spawned[0]["reasoning"]["effort"], child["model_reasoning_effort"])
+        else:
+            self.assertEqual(len(requests), len(calls) + 1, result.stderr)
         context = json.dumps(requests[0])
         for item in ("Company workflow in Codex", "company/SKILL.md", "state digest",
                      "[company] codex-proof"):

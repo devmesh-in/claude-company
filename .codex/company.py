@@ -41,11 +41,13 @@ def patch_edits(command):
         if action == "Update" and lines[i].strip().startswith(MOVE):
             dest = lines[i].strip()[len(MOVE):]
             i += 1
-        added = []
+        added, removed = [], []
         while i < len(lines) - 1 and not HEADER.fullmatch(lines[i].strip()):
             line = lines[i]
             if line.startswith("+"):
                 added.append(line[1:])
+            elif line.startswith("-"):
+                removed.append(line[1:])
             elif line.startswith("***") and line.strip() != "*** End of File":
                 raise ValueError("unrecognized patch directive")
             i += 1
@@ -53,7 +55,8 @@ def patch_edits(command):
         if action == "Add":
             yield "Write", {"file_path": path, "content": text}
         else:
-            yield "Edit", {"file_path": path, "new_string": text}
+            yield "Edit", {"file_path": path, "new_string": text,
+                           "old_string": "\n".join(removed), "removes_file": bool(dest) or action == "Delete"}
         if dest:
             yield "Write", {"file_path": dest, "content": text}
 
@@ -85,10 +88,7 @@ def run_chain(event, tool, args, payload, settings):
                 models.group_covers(group, tool, script) for group in groups):
             raise ValueError("missing company hook binding for " + script)
         if tool == "Agent" and script == "guard_models.py":
-            # Claude model aliases are invalid in Codex. Use the same routing
-            # guard with the current Codex model as the pin for every role.
-            role = args.get("agent_type") or args.get("subagent_type") or "default"
-            models.handle_role_spawn(str(ROOT), args, {role: payload["model"]}, role, codex=True)
+            models.handle_codex_spawn(str(ROOT), args, payload["model"])
             continue
         result = subprocess.run(
             [sys.executable, str(GUARDS / script)],
@@ -125,11 +125,15 @@ def dispatch(payload):
             rel = common.rel_path(str(ROOT), path)
             if (rel.startswith(".codex/agents/") and rel.endswith(".toml")
                     and Path(rel).stem in (models.load_manifest(str(ROOT)) or {})):
-                text = edit.get("content", edit.get("new_string", ""))
-                if models.CODEX_MODEL.search(text):
+                # Profiles are generated. Change routing in the manifest and
+                # re-render so writes, removals and moves cannot drop a pin.
+                if (mapped == "Write" or edit.get("removes_file")
+                        or models.CODEX_PIN.search(edit.get("old_string", ""))
+                        or models.CODEX_PIN.search(edit.get("new_string", ""))):
                     if not models.hotfix_bypass(str(ROOT), rel):
-                        common.block(str(ROOT), "guard_models", rel, "Codex model pin",
-                                     "BLOCKED: Codex roles inherit the session model.")
+                        common.block(str(ROOT), "guard_models", rel, "Codex role pin",
+                                     "BLOCKED: change model and effort in company/models.json "
+                                     "and run claude-company render.")
             yield from run_chain(event, mapped, edit, payload, settings)
     elif tool in ("spawn_agent", "Agent"):
         yield from run_chain(event, "Agent", args, payload, settings)

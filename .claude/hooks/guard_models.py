@@ -327,7 +327,65 @@ def check_full_wiring(root):
     return not missing, missing
 
 
-CODEX_MODEL = re.compile(r"""(?m)^\s*["']?model["']?\s*=""")
+CODEX_PIN = re.compile(r"""(?m)^[ \t]*["']?(model|model_reasoning_effort)["']?[ \t]*=[ \t]*(.*)$""")
+
+
+def codex_route(root, role):
+    config = c.read_json_file(os.path.join(root, "company/models.json")) or {}
+    route = config.get("codex", {}).get(role, {})
+    if not all(isinstance(route.get(key), str) and route[key]
+               for key in ("model", "model_reasoning_effort")):
+        raise ValueError("missing Codex model or effort for " + role + " in company/models.json")
+    return route["model"], route["model_reasoning_effort"]
+
+
+def codex_profile_error(root, role, model, effort):
+    """Check the actual selected profile, including bare spawns with no overrides."""
+    path = os.path.join(root, ".codex/agents", role + ".toml")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        try:
+            import tomllib
+        except ImportError:  # Python 3.8-3.10, generated TOML uses simple string keys
+            header = text.partition("developer_instructions")[0]
+            profile = {}
+            for key, value in CODEX_PIN.findall(header):
+                if key in profile:
+                    return "duplicate " + key + " in " + path
+                profile[key] = value.strip().strip("\"'")
+        else:
+            profile = tomllib.loads(text)
+            if profile.get("name") != role:
+                return "wrong Codex role name in " + path
+    except (OSError, ValueError) as exc:
+        return "invalid Codex profile {}: {}".format(path, exc)
+    if (profile.get("model"), profile.get("model_reasoning_effort")) != (model, effort):
+        return "{} must use {} at {} per company/models.json".format(path, model, effort)
+    return None
+
+
+def handle_codex_spawn(root, args, session_model):
+    roles = load_manifest(root) or {}
+    selected = args.get("agent_type") or args.get("subagent_type")
+    task = (args.get("task_name") or "").replace("_", "-")
+    role = selected or (task if task in roles else "default")
+    if role not in roles:
+        handle_role_spawn(root, args, {role: session_model}, role, codex=True)
+        return
+    model, effort = codex_route(root, role)
+    error = codex_profile_error(root, role, model, effort)
+    override = args.get("model")
+    level = args.get("reasoning_effort") or args.get("model_reasoning_effort")
+    if not error and (override or not selected) and override != model:
+        error = "spawn override {} != manifest {}".format(override, model)
+    if not error and (level or not selected) and level != effort:
+        error = "reasoning effort {} != manifest {}".format(level, effort)
+    if error and not hotfix_bypass(root, "spawn " + role):
+        c.block(root, HOOK, "spawn " + role, error,
+                "BLOCKED: {} requires {} at {}. {}. Use the named profile "
+                "without overrides or regenerate it with claude-company render.".format(
+                    role, model, effort, error))
 
 
 def codex_errors(root, roles):
@@ -335,18 +393,20 @@ def codex_errors(root, roles):
     adapter = ".codex/company.py"
     manifest = c.read_json_file(os.path.join(root, "company/state/install-manifest.json"))
     installed = os.path.isfile(os.path.join(root, adapter))
-    if not installed and adapter not in (manifest or {}).get("files", {}):
+    if not installed and (not isinstance(manifest, dict) or adapter not in manifest.get("files", {})):
         return
     if not installed:
         yield "missing " + adapter
-    for role in roles:
-        profile = os.path.join(root, ".codex/agents", role + ".toml")
-        if not os.path.isfile(profile):
-            yield "missing " + profile
-        else:
-            with open(profile, encoding="utf-8") as f:
-                if CODEX_MODEL.search(f.read()):
-                    yield profile + " overrides the Codex session model"
+    print("\nCodex routing (CEO inherits the current session)")
+    for role in sorted(roles):
+        try:
+            model, effort = codex_route(root, role)
+            error = codex_profile_error(root, role, model, effort)
+            print("{:<20} {:<16} {:<8} {}".format(role, model, effort, "XX" if error else "ok"))
+        except ValueError as exc:
+            error = str(exc)
+        if error:
+            yield error
     config = c.read_json_file(os.path.join(root, ".codex/hooks.json")) or {}
     expected = {"SessionStart": [None], "UserPromptSubmit": [None],
                 "PreToolUse": ["Bash", "apply_patch", "spawn_agent", "view_image"]}
@@ -413,6 +473,8 @@ def run_check(root):
             )
 
     width = max([len(r[0]) for r in rows] + [4])
+    if os.path.isfile(os.path.join(root, ".codex/company.py")):
+        print("Claude Code routing")
     print("{}  {:<8}  {}".format("role".ljust(width), "frontmat", "manifest"))
     for role, fm, want, ok in rows:
         mark = "ok" if ok else "XX"
