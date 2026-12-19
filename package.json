@@ -1,7 +1,7 @@
 {
   "name": "claude-company",
-  "version": "0.5.0",
-  "description": "An AI software company you drop into your repo - hierarchical, hard-gated SDLC for Claude Code",
+  "version": "0.5.1",
+  "description": "An AI software company you drop into your repo - hierarchical, hard-gated SDLC for Claude Code, Codex and opencode",
   "license": "MIT",
   "author": "redomic",
   "bin": {
@@ -13,6 +13,7 @@
   "keywords": [
     "claude",
     "claude-code",
+    "codex",
     "agents",
     "sdlc",
     "multi-agent",
@@ -25,8 +26,9 @@
   "homepage": "https://github.com/devmesh-in/claude-company",
   "scripts": {
     "test": "bash tests/cli/test_cli.sh",
+    "test:codex": "node lib/render-codex.js --check && python3 .claude/hooks/guard_models.py --check && python3 tests/codex/test_codex.py",
     "prepare": "node -e \"if (process.env.npm_command === 'publish' && !process.env.AUTHORIZED) { console.error('ERROR: direct publishing is not allowed - publish via the release flow with AUTHORIZED=1'); process.exit(1); }\"",
-    "prepublishOnly": "bash tests/cli/test_cli.sh && bash tests/install/test_tui.sh && bash tests/install/run_tests.sh && bash tests/install/test_update.sh && bash tests/harness/run_tests.sh"
+    "prepublishOnly": "bash tests/cli/test_cli.sh && bash tests/install/test_tui.sh && bash tests/install/run_tests.sh && bash tests/install/test_update.sh && bash tests/harness/run_tests.sh && npm run test:codex"
   },
   "files": [
     "bin/",
@@ -39,6 +41,12 @@
     ".claude/hooks/*.py",
     ".claude/skills/",
     ".claude/settings.json",
+    "AGENTS.md",
+    ".codex/company.py",
+    ".codex/hooks.json",
+    ".codex/config.toml",
+    ".codex/agents/*.toml",
+    ".agents/skills/",
     ".opencode/",
     "!.opencode/node_modules/**",
     "!.opencode/MODULE.md",

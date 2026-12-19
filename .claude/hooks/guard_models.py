@@ -182,7 +182,7 @@ def handle_spawn(root, tool_input, roles, builtins):
     )
 
 
-def handle_role_spawn(root, tool_input, roles, role):
+def handle_role_spawn(root, tool_input, roles, role, codex=False):
     override = tool_input.get("model")
     if not override:
         return  # no override -> role inherits the manifest model, allow
@@ -191,15 +191,19 @@ def handle_role_spawn(root, tool_input, roles, role):
         return  # matches the routing decision, allow
     if hotfix_bypass(root, "spawn " + role):
         return
+    if codex:
+        reason = "Codex session model"
+        fix = "Drop the model override so the agent inherits the session model."
+    else:
+        reason = "company/models.json"
+        fix = ("drop the model override, or change company/models.json "
+               "deliberately (that is the routing decision record).")
     c.block(
         root, HOOK, "spawn " + role,
         "spawn override {} != manifest {}".format(override, want),
-        "BLOCKED: spawning '{}' with model '{}' contradicts company/models.json "
-        "(routing decision: '{}').\n"
-        "Fix: drop the model override, or change company/models.json "
-        "deliberately (that is the routing decision record).".format(
-            role, override, want
-        ),
+        "BLOCKED: spawning '{}' with model '{}' contradicts {} "
+        "(routing decision: '{}').\nFix: {}".format(
+            role, override, reason, want, fix),
     )
 
 
@@ -323,6 +327,101 @@ def check_full_wiring(root):
     return not missing, missing
 
 
+CODEX_PIN = re.compile(r"""(?m)^[ \t]*["']?(model|model_reasoning_effort)["']?[ \t]*=[ \t]*(.*)$""")
+
+
+def codex_route(root, role):
+    config = c.read_json_file(os.path.join(root, "company/models.json")) or {}
+    route = config.get("codex", {}).get(role, {})
+    if not all(isinstance(route.get(key), str) and route[key]
+               for key in ("model", "model_reasoning_effort")):
+        raise ValueError("missing Codex model or effort for " + role + " in company/models.json")
+    return route["model"], route["model_reasoning_effort"]
+
+
+def codex_profile_error(root, role, model, effort):
+    """Check the actual selected profile, including bare spawns with no overrides."""
+    path = os.path.join(root, ".codex/agents", role + ".toml")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        try:
+            import tomllib
+        except ImportError:  # Python 3.8-3.10, generated TOML uses simple string keys
+            header = text.partition("developer_instructions")[0]
+            profile = {}
+            for key, value in CODEX_PIN.findall(header):
+                if key in profile:
+                    return "duplicate " + key + " in " + path
+                profile[key] = value.strip().strip("\"'")
+        else:
+            profile = tomllib.loads(text)
+            if profile.get("name") != role:
+                return "wrong Codex role name in " + path
+    except (OSError, ValueError) as exc:
+        return "invalid Codex profile {}: {}".format(path, exc)
+    if (profile.get("model"), profile.get("model_reasoning_effort")) != (model, effort):
+        return "{} must use {} at {} per company/models.json".format(path, model, effort)
+    return None
+
+
+def handle_codex_spawn(root, args, session_model):
+    roles = load_manifest(root) or {}
+    selected = args.get("agent_type") or args.get("subagent_type")
+    task = (args.get("task_name") or "").replace("_", "-")
+    role = selected or (task if task in roles else "default")
+    if role not in roles:
+        handle_role_spawn(root, args, {role: session_model}, role, codex=True)
+        return
+    model, effort = codex_route(root, role)
+    error = codex_profile_error(root, role, model, effort)
+    override = args.get("model")
+    level = args.get("reasoning_effort") or args.get("model_reasoning_effort")
+    if not error and (override or not selected) and override != model:
+        error = "spawn override {} != manifest {}".format(override, model)
+    if not error and (level or not selected) and level != effort:
+        error = "reasoning effort {} != manifest {}".format(level, effort)
+    if error and not hotfix_bypass(root, "spawn " + role):
+        c.block(root, HOOK, "spawn " + role, error,
+                "BLOCKED: {} requires {} at {}. {}. Use the named profile "
+                "without overrides or regenerate it with claude-company render.".format(
+                    role, model, effort, error))
+
+
+def codex_errors(root, roles):
+    """Validate installed Codex routing and the outer hook bindings."""
+    adapter = ".codex/company.py"
+    manifest = c.read_json_file(os.path.join(root, "company/state/install-manifest.json"))
+    installed = os.path.isfile(os.path.join(root, adapter))
+    if not installed and (not isinstance(manifest, dict) or adapter not in manifest.get("files", {})):
+        return
+    if not installed:
+        yield "missing " + adapter
+    print("\nCodex routing (CEO inherits the current session)")
+    for role in sorted(roles):
+        try:
+            model, effort = codex_route(root, role)
+            error = codex_profile_error(root, role, model, effort)
+            print("{:<20} {:<16} {:<8} {}".format(role, model, effort, "XX" if error else "ok"))
+        except ValueError as exc:
+            error = str(exc)
+        if error:
+            yield error
+    config = c.read_json_file(os.path.join(root, ".codex/hooks.json")) or {}
+    expected = {"SessionStart": [None], "UserPromptSubmit": [None],
+                "PreToolUse": ["Bash", "apply_patch", "spawn_agent", "view_image"]}
+    for event, tools in expected.items():
+        groups = config.get("hooks", {}).get(event, [])
+        for tool in tools:
+            if not any(
+                (not group.get("matcher") or (tool and re.search(group["matcher"], tool)))
+                and any(h.get("type") == "command" and adapter in h.get("command", "")
+                        and not h.get("async") for h in group.get("hooks", []))
+                for group in groups
+            ):
+                yield "missing Codex binding for {} {}".format(event, tool or "")
+
+
 def run_check(root):
     """Compare every agent frontmatter against the manifest. Exit 0/1.
 
@@ -374,6 +473,8 @@ def run_check(root):
             )
 
     width = max([len(r[0]) for r in rows] + [4])
+    if os.path.isfile(os.path.join(root, ".codex/company.py")):
+        print("Claude Code routing")
     print("{}  {:<8}  {}".format("role".ljust(width), "frontmat", "manifest"))
     for role, fm, want, ok in rows:
         mark = "ok" if ok else "XX"
@@ -404,7 +505,10 @@ def run_check(root):
             print("  - " + line)
         print("  fix: " + WIRING_FIXIT)
 
-    if mismatches or not wiring_ok or not full_ok:
+    codex = list(codex_errors(root, roles))
+    for error in codex:
+        print("  - " + error)
+    if mismatches or not wiring_ok or not full_ok or codex:
         return 1
     print("\nall agent models agree with company/models.json")
     return 0

@@ -95,16 +95,21 @@ for d in "$REPO"/.claude/skills/*/; do
     python3 -c "import json,sys; sys.exit(0 if '$name' in (json.load(open('$CFG')).get('command') or {}) else 1)"
 done
 
-# --- skills are read from .claude, not copied ------------------------------
-printf '\nskills are discovered in place (OQ-HA-02)\n'
+# Opencode discovers .agents before .claude in a mixed install. In both
+# cases there must be exactly one skill per command, from this checkout.
+printf '\nproject skills are discovered in place (OQ-HA-02)\n'
 for d in "$REPO"/.claude/skills/*/; do
   name="$(basename "$d")"
   [ -f "$d/SKILL.md" ] || continue
-  check "skill '$name' is discovered from .claude/skills" \
-    python3 -c "
-import json,sys
-want='$REPO/.claude/skills/$name/SKILL.md'
-sys.exit(0 if any(s.get('location')==want for s in json.load(open('$SKILLS'))) else 1)"
+  check "skill '$name' resolves once from the project" \
+    python3 - "$REPO" "$SKILLS" "$name" <<'PY'
+import json, pathlib, sys
+root, skills, name = sys.argv[1:]
+expected = [pathlib.Path(root, folder, 'skills', name, 'SKILL.md')
+            for folder in ('.claude', '.agents')]
+found = [pathlib.Path(s['location']) for s in json.load(open(skills)) if s.get('name') == name]
+sys.exit(0 if len(found) == 1 and found[0] in expected else 1)
+PY
 done
 
 # A second copy under .opencode would register every skill twice, and the

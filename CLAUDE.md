@@ -19,10 +19,12 @@ npm test                                          # CLI ONLY - tests/cli/test_cl
 bash tests/install/run_tests.sh                   # installer + the run-gates.sh runner
 bash tests/install/test_tui.sh                    # the install TUI
 bash tests/install/test_update.sh                 # update/rollout, incl. legacy field installs
-bash tests/harness/run_tests.sh                   # the opencode adapter, renderer, drift gate
+bash tests/harness/run_tests.sh                   # opencode 1.18.16
+node lib/render-codex.js --check                  # Codex drift gate
+python3 tests/codex/test_codex.py                 # real Codex 0.179.0, local Responses fixture
 ```
 
-All six must be green before any commit, and CI runs all six plus the pack
+All seven suites must be green before any commit. CI runs them plus the pack
 manifest, the readme check and the no-slop scan.
 
 `tests/harness/run_tests.sh` REQUIRES the `opencode` binary on PATH and does
@@ -47,6 +49,7 @@ to catch you, and it is the one nobody runs by habit.
 | `.claude/hooks/` | The enforcement hooks (Python) and their CLIs |
 | `.claude/skills/` | Slash commands (`/company`, `/lean-company`, `/company-init`, `/brainstorm`) |
 | `.claude/agents/` | The role definitions the CEO dispatches |
+| `.codex/`, `.agents/skills/` | Codex adapter and settings, generated profiles and skills. Run `node lib/render-codex.js` after editing the Claude sources. |
 | `.opencode/` | GENERATED view of `.claude/` for the opencode harness, plus the hand-written adapter. Never hand-edit: run `node lib/render-opencode.js` |
 | `company/` | The canon, templates, and state that ship into installs |
 | `tests/` | `tests/hooks/` (Python) and `tests/cli`, `tests/install` (bash) |

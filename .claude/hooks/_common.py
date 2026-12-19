@@ -408,6 +408,12 @@ def rel_path(root, file_path):
             if inner:
                 return candidate[len(inner) + 1:]
             return candidate[len(root_norm) + 1:]
+        # Codex can place its worktrees beside the project. Keep anchored
+        # frozen paths and permission rules relative to that checkout too.
+        external = _enclosing_checkout_anywhere(candidate)
+        if (external and os.path.isfile(os.path.join(external, ".git"))
+                and same_repository(external, root) is True):
+            return os.path.relpath(candidate, external).replace("\\", "/")
     except Exception:
         pass
     return norm.lstrip("/")

@@ -29,7 +29,7 @@ Installs the claude-company SDLC system into an existing project directory.
 The target directory must already exist.
 
   --harness=LIST   comma-separated harnesses to wire, default "claude".
-                   Supported: claude, opencode.
+                   Supported: claude, codex, opencode.
   --no-background-subagents-env
                    skip enabling background subagents on this machine (the
                    shell-profile export and, on macOS, launchctl setenv;
@@ -38,6 +38,7 @@ The target directory must already exist.
 Every harness shares one payload: the guards in .claude/hooks/ and the skills
 in .claude/skills/ are installed regardless of selection, because the opencode
 adapter shells out to those same guards and opencode reads those same skills.
+Selecting codex adds .codex/, .agents/skills/ and an AGENTS.md block.
 Selecting opencode additionally installs .opencode/ (the adapter, plus the
 generated agents and slash commands).
 USAGE
@@ -70,8 +71,8 @@ done
 case ",$HARNESSES," in *,claude,*) ;; *) HARNESSES="claude,$HARNESSES" ;; esac
 for h in $(printf '%s' "$HARNESSES" | tr ',' ' '); do
   case "$h" in
-    claude|opencode) ;;
-    *) die "unknown harness: $h (supported: claude, opencode)" ;;
+    claude|codex|opencode) ;;
+    *) die "unknown harness: $h (supported: claude, codex, opencode)" ;;
   esac
 done
 harness_selected() { case ",$HARNESSES," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
@@ -151,6 +152,22 @@ copy_tree_overwrite "$SRC/.claude/agents"  "$TARGET/.claude/agents"
 copy_tree_overwrite "$SRC/.claude/hooks"   "$TARGET/.claude/hooks"
 copy_tree_overwrite "$SRC/.claude/skills"  "$TARGET/.claude/skills"
 
+if harness_selected codex; then
+  info "Installing the Codex harness"
+  for rel in .codex/config.toml .codex/hooks.json AGENTS.md; do
+    tmp="$(mktemp)"
+    python3 "$SRC/lib/merge-codex.py" "$SRC" "$TARGET" "$rel" > "$tmp" || {
+      rm -f "$tmp"
+      die "could not merge $rel"
+    }
+    copy_overwrite "$tmp" "$TARGET/$rel"
+    rm -f "$tmp"
+  done
+  cc_codex_relpaths "$SRC" | while IFS= read -r path; do
+    copy_overwrite "$path" "$TARGET/${path#$SRC/}"
+  done
+fi
+
 # --- 1b. the opencode harness, when selected ------------------------------
 # .opencode/ is a GENERATED view of .claude/ (see lib/render-opencode.js): the
 # adapter runs those same guards, and opencode reads those same skills from
@@ -202,6 +219,7 @@ fi
 copy_overwrite "$SRC/company/METHOD.md"        "$TARGET/company/METHOD.md"
 copy_overwrite "$SRC/company/GATES.md"         "$TARGET/company/GATES.md"
 copy_overwrite "$SRC/company/EXTENDING.md"     "$TARGET/company/EXTENDING.md"
+copy_overwrite "$SRC/company/IDEATION.md"     "$TARGET/company/IDEATION.md"
 copy_overwrite "$SRC/company/GIT.md"           "$TARGET/company/GIT.md"
 copy_overwrite "$SRC/company/LOOPS.md"         "$TARGET/company/LOOPS.md"
 copy_overwrite "$SRC/company/run-gates.sh"     "$TARGET/company/run-gates.sh"
@@ -213,43 +231,9 @@ info "Installing project config and state (existing files preserved)"
 copy_if_absent "$SRC/company/gates.config"           "$TARGET/company/gates.config"
 copy_if_absent "$SRC/company/frozen-surfaces.json"   "$TARGET/company/frozen-surfaces.json"
 copy_if_absent "$SRC/company/models.json"            "$TARGET/company/models.json"
-# FR-MRA-09: arm model routing on a PRE-EXISTING models.json that predates the
-# builtins section by injecting the packaged template's builtins in place. On a
-# fresh install the target was just copied from the template (already carries
-# builtins), so the python no-ops and the file stays byte-identical to it.
-# COUPLING: the heredoc between <<'PY' and PY below is BYTE-IDENTICAL to the
-# models.json builtins-injection block in update.sh. Keep them identical; both
-# must merge the same way.
-MODELS_SRC="$SRC/company/models.json"
-MODELS_DST="$TARGET/company/models.json"
-if [ -f "$MODELS_SRC" ] && [ -f "$MODELS_DST" ]; then
-  python3 - "$MODELS_SRC" "$MODELS_DST" <<'PY'
-import json, sys
-
-# OQ-MRA-01 assumption: additive builtins injection by canonical
-# json.load/json.dump re-serialization on the one injecting run. Inject the
-# packaged template's `builtins` only when the target manifest lacks it,
-# preserving the VALUES of roles/pricing/version and any user keys. When
-# `builtins` is already present, emit the target bytes verbatim (no write) so
-# the file stays byte-unchanged.
-src_path, dst_path = sys.argv[1], sys.argv[2]
-with open(src_path) as f:
-    src = json.load(f)
-try:
-    with open(dst_path) as f:
-        tgt = json.load(f)
-except (FileNotFoundError, ValueError):
-    sys.exit(0)  # nothing to merge into - config-if-absent restores separately
-if not isinstance(tgt, dict) or "builtins" in tgt:
-    sys.exit(0)  # already armed (or unmergeable) - leave the target untouched
-src_builtins = src.get("builtins")
-if not isinstance(src_builtins, dict):
-    sys.exit(0)  # template carries no builtins - nothing to inject
-tgt["builtins"] = src_builtins
-with open(dst_path, "w") as f:
-    json.dump(tgt, f, indent=2, sort_keys=False)
-    f.write("\n")
-PY
+# Add missing model sections on pre-existing installs without replacing user settings.
+if [ -f "$SRC/company/models.json" ] && [ -f "$TARGET/company/models.json" ]; then
+  python3 "$SRC/lib/merge-models.py" "$SRC/company/models.json" "$TARGET/company/models.json" "$HARNESSES"
 fi
 # issue-64: ship provenance.json copy_if_absent so a fresh install arms the
 # delegation enforcer by default (present is never touched, not in the manifest).
@@ -498,6 +482,12 @@ fi
 # --- epilogue -------------------------------------------------------------
 echo
 info "claude-company installed"
+if harness_selected codex; then
+  echo "In $TARGET, start codex --subagents and review the project hooks with /hooks."
+  echo 'Then run $company-init, $company, $lean-company or $brainstorm.'
+  echo 'Verify your gates with bash company/run-gates.sh'
+  exit 0
+fi
 cat <<EPILOGUE
 
 Next steps:

@@ -108,6 +108,9 @@ TARGET_HARNESSES="claude"
 if [ -f "$TARGET/.opencode/plugin/company-harness.js" ]; then
   TARGET_HARNESSES="claude,opencode"
 fi
+if [ -f "$TARGET/.codex/company.py" ] || grep -qsF '.codex/company.py' "$TARGET/company/state/install-manifest.json"; then
+  TARGET_HARNESSES="$TARGET_HARNESSES,codex"
+fi
 [ -f "$MANIFEST_HELPER" ] || die2 "missing helper: $MANIFEST_HELPER"
 [ -f "$MANIFEST_ENUM" ]   || die2 "missing helper: $MANIFEST_ENUM"
 # shellcheck source=/dev/null
@@ -380,6 +383,19 @@ finalize_merge() {
   safe_mv "$tmp" "$dst"
 }
 
+case ",$TARGET_HARNESSES," in
+  *,codex,*)
+    for rel in .codex/config.toml .codex/hooks.json AGENTS.md; do
+      tmp="$(mktemp)"
+      python3 "$SRC/lib/merge-codex.py" "$SRC" "$TARGET" "$rel" > "$tmp" || {
+        rm -f "$tmp"
+        die3 "could not merge $rel"
+      }
+      finalize_merge "$rel" "$tmp"
+    done
+    ;;
+esac
+
 # 1. .claude/settings.json - deep-merge hooks + permissions.deny.
 SETTINGS_SRC="$SRC/.claude/settings.json"
 if [ -f "$SETTINGS_SRC" ]; then
@@ -569,45 +585,12 @@ PY
 # decides create / no-op / backup+replace against the real target.
 finalize_merge "CLAUDE.md" "$CLAUDE_TMP"
 
-# 4. company/models.json - inject the packaged template's builtins when the
-# target manifest predates the builtins section. config_if_absent above already
-# RESTORED a missing manifest from the template (which carries builtins), so in
-# the restore case this block finds builtins present and no-ops. finalize_merge
-# then handles it: injecting run -> tmp differs -> backup + move (MERGED);
-# builtins already present -> tmp equals target -> UNCHANGED, no backup.
-# COUPLING: the heredoc between <<'PY' and PY below is BYTE-IDENTICAL to the
-# models.json builtins-injection block in install.sh. Keep them identical.
+# 4. Apply the same additive routing migration as install, on a preview copy.
 MODELS_SRC="$SRC/company/models.json"
 if [ -f "$MODELS_SRC" ] && [ -f "$TARGET/company/models.json" ]; then
   MODELS_TMP="$(mktemp)"
   cp "$TARGET/company/models.json" "$MODELS_TMP"
-  python3 - "$MODELS_SRC" "$MODELS_TMP" <<'PY'
-import json, sys
-
-# OQ-MRA-01 assumption: additive builtins injection by canonical
-# json.load/json.dump re-serialization on the one injecting run. Inject the
-# packaged template's `builtins` only when the target manifest lacks it,
-# preserving the VALUES of roles/pricing/version and any user keys. When
-# `builtins` is already present, emit the target bytes verbatim (no write) so
-# the file stays byte-unchanged.
-src_path, dst_path = sys.argv[1], sys.argv[2]
-with open(src_path) as f:
-    src = json.load(f)
-try:
-    with open(dst_path) as f:
-        tgt = json.load(f)
-except (FileNotFoundError, ValueError):
-    sys.exit(0)  # nothing to merge into - config-if-absent restores separately
-if not isinstance(tgt, dict) or "builtins" in tgt:
-    sys.exit(0)  # already armed (or unmergeable) - leave the target untouched
-src_builtins = src.get("builtins")
-if not isinstance(src_builtins, dict):
-    sys.exit(0)  # template carries no builtins - nothing to inject
-tgt["builtins"] = src_builtins
-with open(dst_path, "w") as f:
-    json.dump(tgt, f, indent=2, sort_keys=False)
-    f.write("\n")
-PY
+  python3 "$SRC/lib/merge-models.py" "$MODELS_SRC" "$MODELS_TMP" "$TARGET_HARNESSES"
   finalize_merge "company/models.json" "$MODELS_TMP"
 fi
 

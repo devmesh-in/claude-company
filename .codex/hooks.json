@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); python3 \"$root/.codex/company.py\" || exit 2",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); python3 \"$root/.codex/company.py\" || exit 2",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null || pwd); python3 \"$root/.codex/company.py\" || exit 2",
+            "timeout": 60
+          }
+        ],
+        "matcher": "^(Bash|apply_patch|spawn_agent|Agent|view_image)$"
+      }
+    ]
+  }
+}

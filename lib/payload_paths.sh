@@ -20,6 +20,15 @@
 #   existing scripted `bash install.sh /path` must keep producing exactly the
 #   install it produced before opencode support existed.
 
+# Keep locally generated Codex caches and project configuration out of
+# the overwrite set. AGENTS.md, hooks.json and config.toml are merged.
+cc_codex_relpaths() {
+  local root="$1"
+  printf '%s\n' "$root/.codex/company.py"
+  find "$root/.codex/agents" -type f -name '*.toml' -print
+  find "$root/.agents/skills" -type f \( -name SKILL.md -o -name openai.yaml \) -print
+}
+
 cc_overwrite_relpaths() {
   local src_root harnesses d f p
   src_root="$1"
@@ -37,6 +46,10 @@ cc_overwrite_relpaths() {
         find "$d" -type f -not -path '*/__pycache__/*' -not -name '*.pyc' -print
       fi
     done
+
+    case ",$harnesses," in
+      *,codex,*) cc_codex_relpaths "$src_root" ;;
+    esac
 
     # The opencode adapter, generated agents and generated commands. Present
     # in the overwrite set only when that harness was selected.
@@ -67,6 +80,7 @@ cc_overwrite_relpaths() {
       "$src_root/company/METHOD.md" \
       "$src_root/company/GATES.md" \
       "$src_root/company/EXTENDING.md" \
+      "$src_root/company/IDEATION.md" \
       "$src_root/company/GIT.md" \
       "$src_root/company/LOOPS.md" \
       "$src_root/company/run-gates.sh"
