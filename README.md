@@ -48,11 +48,10 @@ And it is frictionless where it matters: **you are the client, not the process o
 
 ### Codex
 
-From this branch, run the installer against your project.
+Run the installer in your project.
 
 ```bash
-bash install.sh --harness=codex /path/to/project
-cd /path/to/project
+npx claude-company@latest install . --harness=codex
 codex --subagents
 ```
 

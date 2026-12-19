@@ -1,12 +1,12 @@
 # Run the company with Codex
 
-Use this branch's installer. The default install still targets Claude Code.
+Select Codex at install time. The default install still targets Claude Code.
 The Codex harness uses Python 3.8+, Git and Bash. The interactive installer
 needs Node 16+ and the Playwright MCP server needs a compatible Node and npx.
 The integration suite runs Codex CLI 0.179.0.
 
 ```bash
-git clone --branch codex https://github.com/devmesh-in/claude-company.git
+git clone https://github.com/devmesh-in/claude-company.git
 cd claude-company
 bash install.sh --harness=codex /path/to/project
 cd /path/to/project
@@ -97,7 +97,7 @@ Maintain role and skill text in `.claude/`. After customizing it, run
 Install writes the shipped role and skill filenames in place. Use update
 for an existing installation with local changes.
 
-To verify this branch, run `npm run test:codex` from its checkout. The
+To verify the integration, run `npm run test:codex` from the checkout. The
 suite drives a real Codex CLI against a local scripted Responses server
 in a disposable project and home. It verifies the outgoing model and effort
 for each of the seven roles. It also exercises discovery, context injection,
