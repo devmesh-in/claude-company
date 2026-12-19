@@ -1,4 +1,4 @@
-# 0.6.0 - Codex support
+# 0.5.1 - Codex support
 
 Run the company in Codex with the same project guards, task state and merge gates used by Claude Code.
 
@@ -7,7 +7,7 @@ Run the company in Codex with the same project guards, task state and merge gate
 From your project directory, run
 
 ```bash
-npx claude-company@0.6.0 install . --harness=codex
+npx claude-company@0.5.1 install . --harness=codex
 codex --subagents
 ```
 
@@ -21,4 +21,4 @@ Trust the project, review and approve the company commands in `/hooks`, then run
 - The installer merges project settings, hooks and instructions. Updates detect installed harnesses. Existing Claude Code and opencode projects can opt in with the install command above.
 - The installer now includes the brainstorming playbook, and linked worktrees outside the main checkout get the same path checks.
 
-See the [Codex guide](https://github.com/devmesh-in/claude-company/blob/v0.6.0/docs/codex.md) for setup, coverage and customization.
+See the [Codex guide](https://github.com/devmesh-in/claude-company/blob/v0.5.1/docs/codex.md) for setup, coverage and customization.
