@@ -51,7 +51,7 @@ function helpText() {
     bold("Usage"),
     "  claude-company install [target] [flags...]   install into a project",
     "  claude-company update [target] [flags...]    refresh an installed project",
-    "  claude-company render [target] [--check]     regenerate .opencode/ from .claude/",
+    "  claude-company render [target] [--check]     regenerate installed harnesses from .claude/",
     "  claude-company --version                      print the version",
     "  claude-company --help                         show this help",
     "",
@@ -66,7 +66,7 @@ function helpText() {
     "The install subcommand forwards all flags to the bundled installer:",
     "  --target DIR, -y/--yes, --plain, --no-color,",
     "  --detect-gates/--no-detect-gates, --orientation/--no-orientation,",
-    "  --no-background-subagents-env",
+    "  --harness=claude,codex,opencode, --no-background-subagents-env",
     "",
     "The update subcommand forwards: --check, --force, --override, --no-self-update,",
     "  --target DIR, -y/--yes, --plain, --no-color",
@@ -155,6 +155,12 @@ async function main(argv) {
     const check = rest.indexOf("--check") !== -1;
     const argv = ["--root", path.resolve(target)];
     if (check) argv.push("--check");
+    const installed = (name) => require("fs").existsSync(path.join(target, name));
+    if (installed(".codex/company.py")) {
+      const codex = require("../lib/render-codex");
+      const code = codex.render(path.resolve(target), check);
+      if (code || !installed(".opencode/plugin/company-harness.js")) return code;
+    }
     return renderer.main(argv);
   }
 

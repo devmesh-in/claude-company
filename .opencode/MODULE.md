@@ -47,7 +47,9 @@ is why the pure logic lives in `lib/` - a directory opencode does not scan -
 and `plugin/company-harness.js` exports exactly one function.
 
 **Skills are NOT here.** opencode reads `.claude/skills/**/SKILL.md`
-natively. A copy under `.opencode/skill/` would register every skill twice,
+natively. When Codex is also installed, opencode can resolve the generated
+`.agents/skills/` version first. Both are rendered from the same source.
+A copy under `.opencode/skill/` would register every skill twice,
 and the two copies would drift the moment one is edited. The generated
 commands exist only to give each skill a `/slash` affordance, which skills
 alone do not get.

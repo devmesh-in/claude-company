@@ -29,7 +29,7 @@ Installs the claude-company SDLC system into an existing project directory.
 The target directory must already exist.
 
   --harness=LIST   comma-separated harnesses to wire, default "claude".
-                   Supported: claude, opencode.
+                   Supported: claude, codex, opencode.
   --no-background-subagents-env
                    skip enabling background subagents on this machine (the
                    shell-profile export and, on macOS, launchctl setenv;
@@ -38,6 +38,7 @@ The target directory must already exist.
 Every harness shares one payload: the guards in .claude/hooks/ and the skills
 in .claude/skills/ are installed regardless of selection, because the opencode
 adapter shells out to those same guards and opencode reads those same skills.
+Selecting codex adds .codex/, .agents/skills/ and an AGENTS.md block.
 Selecting opencode additionally installs .opencode/ (the adapter, plus the
 generated agents and slash commands).
 USAGE
@@ -70,8 +71,8 @@ done
 case ",$HARNESSES," in *,claude,*) ;; *) HARNESSES="claude,$HARNESSES" ;; esac
 for h in $(printf '%s' "$HARNESSES" | tr ',' ' '); do
   case "$h" in
-    claude|opencode) ;;
-    *) die "unknown harness: $h (supported: claude, opencode)" ;;
+    claude|codex|opencode) ;;
+    *) die "unknown harness: $h (supported: claude, codex, opencode)" ;;
   esac
 done
 harness_selected() { case ",$HARNESSES," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
@@ -151,6 +152,22 @@ copy_tree_overwrite "$SRC/.claude/agents"  "$TARGET/.claude/agents"
 copy_tree_overwrite "$SRC/.claude/hooks"   "$TARGET/.claude/hooks"
 copy_tree_overwrite "$SRC/.claude/skills"  "$TARGET/.claude/skills"
 
+if harness_selected codex; then
+  info "Installing the Codex harness"
+  for rel in .codex/config.toml .codex/hooks.json AGENTS.md; do
+    tmp="$(mktemp)"
+    python3 "$SRC/lib/merge-codex.py" "$SRC" "$TARGET" "$rel" > "$tmp" || {
+      rm -f "$tmp"
+      die "could not merge $rel"
+    }
+    copy_overwrite "$tmp" "$TARGET/$rel"
+    rm -f "$tmp"
+  done
+  cc_codex_relpaths "$SRC" | while IFS= read -r path; do
+    copy_overwrite "$path" "$TARGET/${path#$SRC/}"
+  done
+fi
+
 # --- 1b. the opencode harness, when selected ------------------------------
 # .opencode/ is a GENERATED view of .claude/ (see lib/render-opencode.js): the
 # adapter runs those same guards, and opencode reads those same skills from
@@ -202,6 +219,7 @@ fi
 copy_overwrite "$SRC/company/METHOD.md"        "$TARGET/company/METHOD.md"
 copy_overwrite "$SRC/company/GATES.md"         "$TARGET/company/GATES.md"
 copy_overwrite "$SRC/company/EXTENDING.md"     "$TARGET/company/EXTENDING.md"
+copy_overwrite "$SRC/company/IDEATION.md"     "$TARGET/company/IDEATION.md"
 copy_overwrite "$SRC/company/GIT.md"           "$TARGET/company/GIT.md"
 copy_overwrite "$SRC/company/LOOPS.md"         "$TARGET/company/LOOPS.md"
 copy_overwrite "$SRC/company/run-gates.sh"     "$TARGET/company/run-gates.sh"
@@ -498,6 +516,12 @@ fi
 # --- epilogue -------------------------------------------------------------
 echo
 info "claude-company installed"
+if harness_selected codex; then
+  echo "In $TARGET, start codex --subagents and review the project hooks with /hooks."
+  echo 'Then run $company-init, $company, $lean-company or $brainstorm.'
+  echo 'Verify your gates with bash company/run-gates.sh'
+  exit 0
+fi
 cat <<EPILOGUE
 
 Next steps:

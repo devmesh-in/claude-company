@@ -57,10 +57,10 @@ jobs:
       # the test_update.sh gap (139 cases reachable only through
       # prepublishOnly, so they never ran on a PR). Every suite must run on
       # every path that can ship code.
-      - name: Install opencode
-        run: |
-          curl -fsSL https://opencode.ai/install | bash
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Install harness CLIs
+        run: npm install -g opencode-ai@1.18.16 @openai/codex@0.179.0
+      - name: Codex tests
+        run: npm run test:codex
       - name: Harness tests
         run: bash tests/harness/run_tests.sh
 

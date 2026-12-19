@@ -108,6 +108,9 @@ TARGET_HARNESSES="claude"
 if [ -f "$TARGET/.opencode/plugin/company-harness.js" ]; then
   TARGET_HARNESSES="claude,opencode"
 fi
+if [ -f "$TARGET/.codex/company.py" ] || grep -qsF '.codex/company.py' "$TARGET/company/state/install-manifest.json"; then
+  TARGET_HARNESSES="$TARGET_HARNESSES,codex"
+fi
 [ -f "$MANIFEST_HELPER" ] || die2 "missing helper: $MANIFEST_HELPER"
 [ -f "$MANIFEST_ENUM" ]   || die2 "missing helper: $MANIFEST_ENUM"
 # shellcheck source=/dev/null
@@ -379,6 +382,19 @@ finalize_merge() {
   backup_file "$rel"
   safe_mv "$tmp" "$dst"
 }
+
+case ",$TARGET_HARNESSES," in
+  *,codex,*)
+    for rel in .codex/config.toml .codex/hooks.json AGENTS.md; do
+      tmp="$(mktemp)"
+      python3 "$SRC/lib/merge-codex.py" "$SRC" "$TARGET" "$rel" > "$tmp" || {
+        rm -f "$tmp"
+        die3 "could not merge $rel"
+      }
+      finalize_merge "$rel" "$tmp"
+    done
+    ;;
+esac
 
 # 1. .claude/settings.json - deep-merge hooks + permissions.deny.
 SETTINGS_SRC="$SRC/.claude/settings.json"

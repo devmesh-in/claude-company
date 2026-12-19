@@ -182,7 +182,7 @@ def handle_spawn(root, tool_input, roles, builtins):
     )
 
 
-def handle_role_spawn(root, tool_input, roles, role):
+def handle_role_spawn(root, tool_input, roles, role, codex=False):
     override = tool_input.get("model")
     if not override:
         return  # no override -> role inherits the manifest model, allow
@@ -191,15 +191,19 @@ def handle_role_spawn(root, tool_input, roles, role):
         return  # matches the routing decision, allow
     if hotfix_bypass(root, "spawn " + role):
         return
+    if codex:
+        reason = "Codex session model"
+        fix = "Drop the model override so the agent inherits the session model."
+    else:
+        reason = "company/models.json"
+        fix = ("drop the model override, or change company/models.json "
+               "deliberately (that is the routing decision record).")
     c.block(
         root, HOOK, "spawn " + role,
         "spawn override {} != manifest {}".format(override, want),
-        "BLOCKED: spawning '{}' with model '{}' contradicts company/models.json "
-        "(routing decision: '{}').\n"
-        "Fix: drop the model override, or change company/models.json "
-        "deliberately (that is the routing decision record).".format(
-            role, override, want
-        ),
+        "BLOCKED: spawning '{}' with model '{}' contradicts {} "
+        "(routing decision: '{}').\nFix: {}".format(
+            role, override, reason, want, fix),
     )
 
 
@@ -323,6 +327,41 @@ def check_full_wiring(root):
     return not missing, missing
 
 
+CODEX_MODEL = re.compile(r"""(?m)^\s*["']?model["']?\s*=""")
+
+
+def codex_errors(root, roles):
+    """Validate installed Codex routing and the outer hook bindings."""
+    adapter = ".codex/company.py"
+    manifest = c.read_json_file(os.path.join(root, "company/state/install-manifest.json"))
+    installed = os.path.isfile(os.path.join(root, adapter))
+    if not installed and adapter not in (manifest or {}).get("files", {}):
+        return
+    if not installed:
+        yield "missing " + adapter
+    for role in roles:
+        profile = os.path.join(root, ".codex/agents", role + ".toml")
+        if not os.path.isfile(profile):
+            yield "missing " + profile
+        else:
+            with open(profile, encoding="utf-8") as f:
+                if CODEX_MODEL.search(f.read()):
+                    yield profile + " overrides the Codex session model"
+    config = c.read_json_file(os.path.join(root, ".codex/hooks.json")) or {}
+    expected = {"SessionStart": [None], "UserPromptSubmit": [None],
+                "PreToolUse": ["Bash", "apply_patch", "spawn_agent", "view_image"]}
+    for event, tools in expected.items():
+        groups = config.get("hooks", {}).get(event, [])
+        for tool in tools:
+            if not any(
+                (not group.get("matcher") or (tool and re.search(group["matcher"], tool)))
+                and any(h.get("type") == "command" and adapter in h.get("command", "")
+                        and not h.get("async") for h in group.get("hooks", []))
+                for group in groups
+            ):
+                yield "missing Codex binding for {} {}".format(event, tool or "")
+
+
 def run_check(root):
     """Compare every agent frontmatter against the manifest. Exit 0/1.
 
@@ -404,7 +443,10 @@ def run_check(root):
             print("  - " + line)
         print("  fix: " + WIRING_FIXIT)
 
-    if mismatches or not wiring_ok or not full_ok:
+    codex = list(codex_errors(root, roles))
+    for error in codex:
+        print("  - " + error)
+    if mismatches or not wiring_ok or not full_ok or codex:
         return 1
     print("\nall agent models agree with company/models.json")
     return 0

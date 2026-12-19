@@ -46,6 +46,22 @@ And it is frictionless where it matters: **you are the client, not the process o
 
 ## :rocket: Get started
 
+### Codex
+
+From this branch, run the installer against your project.
+
+```bash
+bash install.sh --harness=codex /path/to/project
+cd /path/to/project
+codex --subagents
+```
+
+Trust the project and review the company commands in `/hooks`. Start with
+`$company-init`, then try `$company build a waitlist page`. The
+[Codex guide](docs/codex.md) covers all four skills, hook coverage and updates.
+
+### Claude Code
+
 1. Install the CLI once, then install the company into any project:
 
 ```bash

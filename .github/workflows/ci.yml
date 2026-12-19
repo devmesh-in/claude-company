@@ -63,13 +63,26 @@ jobs:
       # operating systems would buy nothing but download time.
       - name: Install opencode
         run: |
-          curl -fsSL https://opencode.ai/install | bash
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          # This suite consumes v1's debug config and skill output formats.
+          npm install -g opencode-ai@1.18.16
       - name: Harness tests
         # No skip path: a missing binary is a failure. A suite that skips
         # itself when its subject is absent reports green for a machine where
         # nothing was tested.
         run: bash tests/harness/run_tests.sh
+
+  codex:
+    name: Codex hooks, agents and skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install -g @openai/codex@0.179.0
+      - run: node lib/render-codex.js --check
+      - run: python3 .claude/hooks/guard_models.py --check
+      - run: python3 tests/codex/test_codex.py
 
   pack:
     name: pack manifest and size budget
@@ -88,6 +101,11 @@ jobs:
           echo "== assert required paths present in the tarball =="
           for f in \
             ".claude/agents/developer.md" \
+            ".codex/company.py" \
+            ".codex/hooks.json" \
+            ".codex/agents/developer.toml" \
+            ".agents/skills/company/SKILL.md" \
+            "AGENTS.md" \
             ".claude/settings.json" \
             ".mcp.json" \
             "install" \

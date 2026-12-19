@@ -1,0 +1,6 @@
+[agents]
+max_depth = 2
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp@latest"]
