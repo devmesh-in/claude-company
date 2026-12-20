@@ -262,7 +262,7 @@ a requirement cannot be quietly dropped.
 
 ### Model routing (model drift)
 
-Each agent runs on the model its manifest declares (`company/models.json`).
+Each harness takes its model choices from its own file in `company/models/`.
 Silent drift to a different model is red.
 
 ### no_slop

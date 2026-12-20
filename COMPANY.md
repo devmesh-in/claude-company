@@ -277,7 +277,9 @@ This file is yours alone. Subagents do not read it; they read the project's
 
 ## Dispatch - spawn prompt skeleton
 
-All subagents run on Opus (`model: opus` is set in their definitions). Git
+The CEO keeps the current session model. Use the role profiles for your
+harness. Their model settings live in `company/models/claude.json`,
+`company/models/codex.json` and `company/models/opencode.json`. Git
 mechanics (worktrees, branches, commit conventions, merge and cleanup) are
 canon in `company/GIT.md`; hold every agent and yourself to it. Spawn
 building agents into isolated worktrees:

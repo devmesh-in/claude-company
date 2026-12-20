@@ -374,10 +374,10 @@ export function noWiringMessage() {
   )
 }
 
-export function modelPinMessage(agent, model) {
+export function modelPinMessage(agent, actual, expected) {
   return (
-    "BLOCKED: agent '" + agent + "' pins model '" + model + "'. On opencode " +
-    "every company role inherits the session model, so no role runs weaker " +
-    "than another. Remove the model line from .opencode/agent/" + agent + ".md."
+    "BLOCKED: OpenCode agent '" + agent + "' uses '" + actual +
+    "', expected '" + expected + "' per company/models/opencode.json. " +
+    "Run claude-company render and restart OpenCode."
   )
 }

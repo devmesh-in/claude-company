@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Mechanical model-routing enforcement for claude-company.
 
-The intended model per agent role lives in company/models.json - the single
-deliberate place routing is decided. This guard blocks silent drift away from
-it in three modes:
+Each harness reads its own role configuration under company/models/.
+This guard checks for drift in three modes:
 
   a) PreToolUse (Task|Agent): a subagent spawn whose `model` override
      contradicts the manifest for that role -> BLOCK.
@@ -72,9 +71,9 @@ WIRING_FIXIT = (
 )
 
 
-def load_manifest(root):
-    """Return {role: model} from company/models.json, or None (fail-open)."""
-    cfg = c.read_json_file(os.path.join(root, "company", "models.json"))
+def load_manifest(root, harness="claude"):
+    """Return the requested harness roles or None if unavailable."""
+    cfg = c.model_config(root, harness)
     if not isinstance(cfg, dict):
         return None
     roles = cfg.get("roles")
@@ -84,14 +83,14 @@ def load_manifest(root):
 
 
 def load_builtins(root):
-    """Return {type: model} from company/models.json `builtins`, or None.
+    """Return {type: model} from company/models/claude.json `builtins`, or None.
 
     Mirrors load_manifest and fails open (None) on a missing/malformed/
     unreadable file or section. Keys starting with '$' (e.g. "$comment") are
     dropped so they are never treated as a spawnable type, and only string
     model values are kept.
     """
-    cfg = c.read_json_file(os.path.join(root, "company", "models.json"))
+    cfg = c.model_config(root, "claude")
     if not isinstance(cfg, dict):
         return None
     builtins = cfg.get("builtins")
@@ -170,14 +169,14 @@ def handle_spawn(root, tool_input, roles, builtins):
             "builtin spawn no override (pin {})".format(pin),
             "BLOCKED: spawning built-in '{}' with no model override would "
             "inherit the session model - built-in agent types have no "
-            "company/models.json frontmatter pin to fall back on.\n"
+            "company/models/claude.json frontmatter pin to fall back on.\n"
             "Fix: pass model: '{}'".format(role, pin),
         )
     c.block(
         root, HOOK, "spawn " + role,
         "builtin spawn override {} != pin {}".format(override, pin),
         "BLOCKED: spawning built-in '{}' with model '{}' contradicts "
-        "company/models.json (built-in pin: '{}').\n"
+        "company/models/claude.json (built-in pin: '{}').\n"
         "Fix: pass model: '{}'".format(role, override, pin, pin),
     )
 
@@ -195,8 +194,8 @@ def handle_role_spawn(root, tool_input, roles, role, codex=False):
         reason = "Codex session model"
         fix = "Drop the model override so the agent inherits the session model."
     else:
-        reason = "company/models.json"
-        fix = ("drop the model override, or change company/models.json "
+        reason = "company/models/claude.json"
+        fix = ("drop the model override, or change company/models/claude.json "
                "deliberately (that is the routing decision record).")
     c.block(
         root, HOOK, "spawn " + role,
@@ -226,9 +225,9 @@ def handle_frontmatter_edit(root, tool_name, tool_input, roles):
     c.block(
         root, HOOK, rel,
         "frontmatter model {} != manifest {}".format(new_model, want),
-        "BLOCKED: setting '{}' model to '{}' contradicts company/models.json "
+        "BLOCKED: setting '{}' model to '{}' contradicts company/models/claude.json "
         "(routing decision: '{}').\n"
-        "Fix: update company/models.json first (deliberate routing change), "
+        "Fix: update company/models/claude.json first (deliberate routing change), "
         "then this edit passes.".format(role, new_model, want),
     )
 
@@ -330,12 +329,12 @@ def check_full_wiring(root):
 CODEX_PIN = re.compile(r"""(?m)^[ \t]*["']?(model|model_reasoning_effort)["']?[ \t]*=[ \t]*(.*)$""")
 
 
-def codex_route(root, role):
-    config = c.read_json_file(os.path.join(root, "company/models.json")) or {}
-    route = config.get("codex", {}).get(role, {})
-    if not all(isinstance(route.get(key), str) and route[key]
-               for key in ("model", "model_reasoning_effort")):
-        raise ValueError("missing Codex model or effort for " + role + " in company/models.json")
+def codex_route(roles, role):
+    route = roles.get(role)
+    if not isinstance(route, dict) or not all(
+            isinstance(route.get(key), str) and route[key].strip()
+            for key in ("model", "model_reasoning_effort")):
+        raise ValueError("missing Codex model or effort for " + role + " in company/models/codex.json")
     return route["model"], route["model_reasoning_effort"]
 
 
@@ -361,19 +360,23 @@ def codex_profile_error(root, role, model, effort):
     except (OSError, ValueError) as exc:
         return "invalid Codex profile {}: {}".format(path, exc)
     if (profile.get("model"), profile.get("model_reasoning_effort")) != (model, effort):
-        return "{} must use {} at {} per company/models.json".format(path, model, effort)
+        return "{} must use {} at {} per company/models/codex.json".format(path, model, effort)
     return None
 
 
 def handle_codex_spawn(root, args, session_model):
-    roles = load_manifest(root) or {}
+    roles = load_manifest(root, "codex")
+    if roles is None:
+        raise ValueError("Missing or invalid company/models/codex.json")
     selected = args.get("agent_type") or args.get("subagent_type")
     task = (args.get("task_name") or "").replace("_", "-")
     role = selected or (task if task in roles else "default")
     if role not in roles:
+        if role in agent_names(root):
+            raise ValueError("Missing route for " + role + " in company/models/codex.json")
         handle_role_spawn(root, args, {role: session_model}, role, codex=True)
         return
-    model, effort = codex_route(root, role)
+    model, effort = codex_route(roles, role)
     error = codex_profile_error(root, role, model, effort)
     override = args.get("model")
     level = args.get("reasoning_effort") or args.get("model_reasoning_effort")
@@ -388,7 +391,13 @@ def handle_codex_spawn(root, args, session_model):
                     role, model, effort, error))
 
 
-def codex_errors(root, roles):
+def agent_names(root):
+    """Shared prompt sources determine the roles each installed harness renders."""
+    return {os.path.splitext(os.path.basename(p))[0]
+            for p in glob.glob(os.path.join(root, ".claude/agents", "*.md"))}
+
+
+def codex_errors(root):
     """Validate installed Codex routing and the outer hook bindings."""
     adapter = ".codex/company.py"
     manifest = c.read_json_file(os.path.join(root, "company/state/install-manifest.json"))
@@ -398,9 +407,12 @@ def codex_errors(root, roles):
     if not installed:
         yield "missing " + adapter
     print("\nCodex routing (CEO inherits the current session)")
-    for role in sorted(roles):
+    roles = load_manifest(root, "codex") or {}
+    if not roles:
+        yield "Missing or invalid company/models/codex.json"
+    for role in sorted(set(roles) | agent_names(root)):
         try:
-            model, effort = codex_route(root, role)
+            model, effort = codex_route(roles, role)
             error = codex_profile_error(root, role, model, effort)
             print("{:<20} {:<16} {:<8} {}".format(role, model, effort, "XX" if error else "ok"))
         except ValueError as exc:
@@ -422,6 +434,33 @@ def codex_errors(root, roles):
                 yield "missing Codex binding for {} {}".format(event, tool or "")
 
 
+def opencode_errors(root):
+    if not os.path.isfile(os.path.join(root, ".opencode/plugin/company-harness.js")):
+        return
+    roles = load_manifest(root, "opencode")
+    if not roles:
+        yield "Missing or invalid company/models/opencode.json"
+        return
+    print("\nOpenCode routing")
+    for role in sorted(set(roles) | agent_names(root)):
+        wanted = roles.get(role)
+        if not isinstance(wanted, str) or (wanted != "inherit" and "/" not in wanted):
+            yield "Missing or invalid route for " + role + " in company/models/opencode.json"
+            continue
+        path = os.path.join(root, ".opencode/agent", role + ".md")
+        if not os.path.isfile(path):
+            yield "missing " + path
+            continue
+        with open(path, encoding="utf-8") as f:
+            header = f.read().partition("\n---\n")[0]
+        pins = MODEL_LINE.findall(header)
+        actual = pins[0].strip("\"'") if pins else "inherit"
+        ok = len(pins) <= 1 and actual == wanted
+        print("{:<20} {}  {}".format(role, actual, "ok" if ok else "XX"))
+        if not ok:
+            yield "{} must use {} per company/models/opencode.json".format(path, wanted)
+
+
 def run_check(root):
     """Compare every agent frontmatter against the manifest. Exit 0/1.
 
@@ -431,7 +470,7 @@ def run_check(root):
     """
     roles = load_manifest(root)
     if roles is None:
-        print("company/models.json missing or unreadable")
+        print("company/models/claude.json missing or unreadable")
         return 1
     agents_dir = os.path.join(root, ".claude", "agents")
     rows = []  # (role, frontmatter, manifest, ok)
@@ -505,12 +544,12 @@ def run_check(root):
             print("  - " + line)
         print("  fix: " + WIRING_FIXIT)
 
-    codex = list(codex_errors(root, roles))
-    for error in codex:
+    routing_errors = list(codex_errors(root)) + list(opencode_errors(root))
+    for error in routing_errors:
         print("  - " + error)
-    if mismatches or not wiring_ok or not full_ok or codex:
+    if mismatches or not wiring_ok or not full_ok or routing_errors:
         return 1
-    print("\nall agent models agree with company/models.json")
+    print("\nall agent models agree with the harness configurations")
     return 0
 
 

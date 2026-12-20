@@ -103,9 +103,8 @@ These rungs are wired for this repo; a project inherits them and adds its own.
   in scope must be implemented, tested, or explicitly deferred, and an orphan FR
   - one with no coverage and no deferral - turns the gate red.
 - **G7 models (`python3 .claude/hooks/guard_models.py --check`).** The model
-  routing manifest and agent frontmatter must agree: spawn overrides and
-  per-agent model declarations match `models.json`, so no agent silently runs
-  on the wrong model. The rung has since grown past the spawn hook alone: it
+  settings in `company/models/` must match the corresponding agent profiles.
+  The check includes Codex reasoning effort and OpenCode inheritance. The rung has since grown past the spawn hook alone: it
   now asserts the full wiring of the hook bindings in `.claude/settings.json`,
   every guard against the event it is supposed to be bound to. A hook that
   ships as code with no binding enforces nothing, and an unbound guard is

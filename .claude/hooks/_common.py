@@ -107,6 +107,19 @@ def log_warn(root, hook_name, target, short_reason, message=None):
         print(message, file=sys.stderr)
 
 
+def model_config(root, harness):
+    """Read one harness. Older, unsplit installations have only models.json."""
+    folder = os.path.join(root, "company", "models")
+    if os.path.isdir(folder):
+        return read_json_file(os.path.join(folder, harness + ".json"))
+    legacy = read_json_file(os.path.join(root, "company", "models.json"))
+    if harness == "claude":
+        return legacy
+    if harness == "codex" and isinstance(legacy, dict) and "codex" in legacy:
+        return {"roles": legacy["codex"]}
+    return None
+
+
 def read_json_file(path):
     try:
         with open(path) as f:

@@ -124,7 +124,7 @@ def dispatch(payload):
             denied(settings, "Edit", path, cwd)
             rel = common.rel_path(str(ROOT), path)
             if (rel.startswith(".codex/agents/") and rel.endswith(".toml")
-                    and Path(rel).stem in (models.load_manifest(str(ROOT)) or {})):
+                    and Path(rel).stem in (models.load_manifest(str(ROOT), "codex") or {})):
                 # Profiles are generated. Change routing in the manifest and
                 # re-render so writes, removals and moves cannot drop a pin.
                 if (mapped == "Write" or edit.get("removes_file")
@@ -132,7 +132,7 @@ def dispatch(payload):
                         or models.CODEX_PIN.search(edit.get("new_string", ""))):
                     if not models.hotfix_bypass(str(ROOT), rel):
                         common.block(str(ROOT), "guard_models", rel, "Codex role pin",
-                                     "BLOCKED: change model and effort in company/models.json "
+                                     "BLOCKED: change model and effort in company/models/codex.json "
                                      "and run claude-company render.")
             yield from run_chain(event, mapped, edit, payload, settings)
     elif tool in ("spawn_agent", "Agent"):

@@ -51,7 +51,7 @@ function helpText() {
     bold("Usage"),
     "  claude-company install [target] [flags...]   install into a project",
     "  claude-company update [target] [flags...]    refresh an installed project",
-    "  claude-company render [target] [--check]     regenerate installed harnesses from .claude/",
+    "  claude-company render [target] [--harness=LIST] [--check]   sync profiles and skills",
     "  claude-company --version                      print the version",
     "  claude-company --help                         show this help",
     "",
@@ -140,28 +140,46 @@ async function main(argv) {
   }
 
   if (first === "render") {
-    // Regenerate .opencode/ from .claude/ in an INSTALLED project.
-    //
-    // This subcommand exists because the renderer never reaches a user's
-    // project: it is repo tooling in lib/, not payload. The docs used to tell
-    // people to run `node lib/render-opencode.js`, a path that does not exist
-    // for them, so a customized role stayed customized on Claude Code and
-    // shipped-stock on opencode, permanently and silently. Shipping a second
-    // copy of the renderer would have been the other option; one file invoked
-    // through the CLI beats two files that can drift.
-    const renderer = require(path.join(ROOT, "lib", "render-opencode.js"));
+    const fs = require("fs");
     const rest = args.slice(1);
-    const target = rest.find((a) => !a.startsWith("-")) || ".";
-    const check = rest.indexOf("--check") !== -1;
-    const argv = ["--root", path.resolve(target)];
-    if (check) argv.push("--check");
-    const installed = (name) => require("fs").existsSync(path.join(target, name));
-    if (installed(".codex/company.py")) {
-      const codex = require("../lib/render-codex");
-      const code = codex.render(path.resolve(target), check);
-      if (code || !installed(".opencode/plugin/company-harness.js")) return code;
+    const target = path.resolve(rest.find((a) => !a.startsWith("-")) || ".");
+    const check = rest.includes("--check");
+    const flag = rest.find((a) => a.startsWith("--harness="));
+    const installed = (name) => fs.existsSync(path.join(target, name));
+    const markers = {
+      claude: ".claude/agents",
+      codex: ".codex/company.py",
+      opencode: ".opencode/plugin/company-harness.js",
+    };
+    const selected = flag ? flag.slice("--harness=".length).split(",")
+      : Object.keys(markers).filter((name) => installed(markers[name]));
+    if (!selected.length) throw new Error("No installed company harness in " + target);
+    for (const name of selected) {
+      if (!Object.prototype.hasOwnProperty.call(markers, name) || !installed(markers[name])) {
+        throw new Error("Unknown or uninstalled harness: " + name);
+      }
+      if (!installed("company/models/" + name + ".json")) {
+        throw new Error("Missing model settings for " + name + ". Run claude-company update first.");
+      }
     }
-    return renderer.main(argv);
+    let code = 0;
+    for (const name of new Set(selected)) {
+      if (name === "claude") {
+        const sync = [path.join(ROOT, "lib/merge-models.py"), "--claude", target];
+        if (check) sync.push("--check");
+        const result = require("child_process").spawnSync("python3", sync, { stdio: "inherit" });
+        if (result.error) throw result.error;
+        if (result.status !== 0) code = 1;
+      } else if (name === "codex") {
+        if (require("../lib/render-codex").render(target, check)) code = 1;
+      } else {
+        const argv = ["--root", target];
+        if (check) argv.push("--check");
+        if (require("../lib/render-opencode").main(argv)) code = 1;
+      }
+      if (code && !check) return code;
+    }
+    return code;
   }
 
   // Unknown subcommand.

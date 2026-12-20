@@ -15,8 +15,8 @@ in the delegation. Only tech-lead can delegate further, to developer and
 qa-engineer. If nested delegation is unavailable the CEO dispatches them.
 The CEO keeps the current session model and reasoning effort. Use fresh
 context for the independent auditor. Omit overrides when selecting a named
-role. Its profile sets the model and reasoning effort from the codex section
-of company/models.json. If agent_type is unavailable, use the role name as
+role. Its profile sets the model and reasoning effort from
+company/models/codex.json. If agent_type is unavailable, use the role name as
 task_name and pass the matching model and reasoning_effort explicitly.
 Claude model names and tool syntax in shared documents apply only in Claude
 Code. Use the equivalent Codex tools here.

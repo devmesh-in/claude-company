@@ -649,10 +649,9 @@ class WiringGate(unittest.TestCase):
             os.path.join(REPO_ROOT, ".claude", "agents"),
             os.path.join(self.root, ".claude", "agents"),
         )
-        os.makedirs(os.path.join(self.root, "company"))
-        shutil.copy2(
-            os.path.join(REPO_ROOT, "company", "models.json"),
-            os.path.join(self.root, "company", "models.json"),
+        shutil.copytree(
+            os.path.join(REPO_ROOT, "company", "models"),
+            os.path.join(self.root, "company", "models"),
         )
 
     def tearDown(self):

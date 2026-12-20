@@ -1,7 +1,7 @@
 # MODULE: .opencode
 
 The opencode harness. Everything here except `plugin/` and `lib/` is
-GENERATED from `.claude/` by `lib/render-opencode.js`.
+GENERATED from `.claude/` and `company/models/opencode.json` by `lib/render-opencode.js`.
 
 ## Do not hand-edit the generated files
 

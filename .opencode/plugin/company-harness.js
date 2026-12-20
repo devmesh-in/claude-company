@@ -245,11 +245,8 @@ export const CompanyHarness = async ({ client, directory, worktree }) => {
     await runEvent(sessionID, "SessionStart", "", {})
   }
 
-  // FR-HA-15. Owner decision 2026-08-23: opencode roles INHERIT the session
-  // model. There is no per-harness manifest to compare against, so the rule is
-  // the ABSENCE of a pin and the guard is that any pin blocks. That preserves
-  // the property company/models.json gives the Claude side: no role reasons at
-  // a different level than any other.
+  // Compare the resolved OpenCode configuration with the project's own
+  // routing file, including settings a user changed outside the profile.
   const companyAgents = () => {
     const out = new Set()
     for (const dir of ["agent", "agents"]) {
@@ -262,20 +259,20 @@ export const CompanyHarness = async ({ client, directory, worktree }) => {
     return out
   }
 
-  const enforceInherit = async (subagentType) => {
-    if (!subagentType) return
-    if (!companyAgents().has(subagentType)) return // builtin or unknown: not ours
-    let model
-    try {
-      const res = await client.config.get({ query: { directory } })
-      const agent = res && res.data && res.data.agent && res.data.agent[subagentType]
-      model = agent ? agent.model : undefined
-    } catch {
-      return // config unreadable: the spawn chain still runs; invent no verdict
+  const enforceModel = async (role, override) => {
+    if (!role || !companyAgents().has(role)) return
+    const file = path.join(root, "company/models/opencode.json")
+    const { roles } = JSON.parse(fs.readFileSync(file, "utf8"))
+    const expected = roles[role]
+    if (!expected) {
+      if (!fs.existsSync(path.join(root, ".claude/agents", role + ".md"))) return
+      throw new Error("Missing OpenCode route for " + role + " in " + file)
     }
-    if (typeof model === "string" && model.trim() && model.trim() !== "inherit") {
-      throw new Error(modelPinMessage(subagentType, model))
-    }
+    const res = await client.config.get({ query: { directory } })
+    if (!res?.data?.agent?.[role]) throw new Error("Cannot verify OpenCode model for " + role)
+    const actual = res.data.agent[role].model || "inherit"
+    if (actual !== expected) throw new Error(modelPinMessage(role, actual, expected))
+    if (override && override !== expected) throw new Error(modelPinMessage(role, override, expected))
   }
 
   return {
@@ -300,7 +297,7 @@ export const CompanyHarness = async ({ client, directory, worktree }) => {
       if (wiring === null) throw new Error(noWiringMessage())
 
       const claudeTool = WRITE_TOOLS[tool]
-      if (claudeTool === "Task") await enforceInherit(args.subagent_type)
+      if (claudeTool === "Task") await enforceModel(args.subagent_type, args.model)
 
       // FR-HA-08: no subagent exemption. Delegated lanes are where code gets
       // written, so they are exactly where the guards must run.

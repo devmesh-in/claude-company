@@ -453,7 +453,7 @@ class TestGuardModels(Base):
                                        "---\nname: developer\nmodel: haiku\n"
                                        "---\nbody\n"), self.root)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("models.json", r.stderr)
+        self.assertIn("models/claude.json", r.stderr)
 
     def test_frontmatter_unchanged_allowed(self):
         self.write_manifest()
@@ -704,7 +704,7 @@ class TestGuardModelsBuiltins(Base):
         # either regresses every install on its next update.
         repo_root = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "..", ".."))
-        with open(os.path.join(repo_root, "company", "models.json")) as f:
+        with open(os.path.join(repo_root, "company", "models", "claude.json")) as f:
             manifest = json.load(f)
         builtins = manifest.get("builtins") or {}
         # The pin must EXIST for guard_models to have anything to enforce.

@@ -89,7 +89,7 @@ class Codex(unittest.TestCase):
         self.patch("*** Update File: .claude/agents/developer.md\n@@\n-model: opus\n+model: other",
                    block="contradicts")
         self.patch('*** Update File: .codex/agents/developer.toml\n@@\n+model = "wrong"',
-                   block="company/models.json")
+                   block="company/models/codex.json")
         self.task("hotfix")
         self.hook("spawn_agent", agent_type="developer", model="other")
         self.assertIn("BYPASS", (self.state / "adherence.log").read_text())
@@ -113,8 +113,8 @@ class Codex(unittest.TestCase):
         self.hook("spawn_agent", task_name="auditor", block="xhigh")
         self.hook("spawn_agent", task_name="auditor", model="gpt-6.2-sol", reasoning_effort="xhigh")
         self.patch('*** Update File: .codex/agents/auditor.toml\n@@\n-model_reasoning_effort = "xhigh"',
-                   block="company/models.json")
-        self.patch('*** Delete File: .codex/agents/auditor.toml', block="company/models.json")
+                   block="company/models/codex.json")
+        self.patch('*** Delete File: .codex/agents/auditor.toml', block="company/models/codex.json")
         profile = self.root / ".codex/agents/auditor.toml"
         profile.write_text(profile.read_text().replace('"xhigh"', '"high"'))
         self.hook("spawn_agent", agent_type="auditor", block="xhigh")
@@ -123,23 +123,63 @@ class Codex(unittest.TestCase):
         self.assertIn("xhigh", check.stdout)
 
     def test_migrate_routing(self):
-        manifest = self.root / "company/models.json"
-        data = json.loads(manifest.read_text())
-        defaults = data.pop("codex")
-        data["custom"] = True
-        manifest.write_text(json.dumps(data))
+        configs = self.root / "company/models"
+        legacy = self.root / "company/models.json"
+        self.assertFalse(legacy.exists())
+        self.assertFalse((configs / "opencode.json").exists())
+        old = json.loads((configs / "claude.json").read_text())
+        old["codex"] = json.loads((configs / "codex.json").read_text())["roles"]
+        old["custom"] = {"team": 3}
+        old["codex"]["architect"]["model_reasoning_effort"] = "high"
+        old["roles"]["architect"] = "sonnet"
+        old["builtins"]["Explore"] = "haiku"
+        legacy.write_text(json.dumps(old))
+        for path in configs.glob("*.json"):
+            path.unlink()
         run(self.root, "bash", REPO / "update.sh", "--check", ".", check=True)
-        self.assertNotIn("codex", json.loads(manifest.read_text()))
+        self.assertFalse(list(configs.glob("*.json")))
         run(self.root, "bash", REPO / "update.sh", ".", check=True)
-        updated = json.loads(manifest.read_text())
-        self.assertEqual(updated["codex"], defaults)
-        self.assertTrue(updated["custom"])
-        updated["codex"]["architect"]["model_reasoning_effort"] = "high"
-        manifest.write_text(json.dumps(updated))
-        run(self.root, "bash", REPO / "update.sh", ".", check=True)
-        self.assertEqual(json.loads(manifest.read_text()), updated)
-        run(self.root, "node", CLI, "render", check=True)
+        self.assertEqual(legacy.read_text(), json.dumps(old))
+        claude = json.loads((configs / "claude.json").read_text())
+        self.assertNotIn("codex", claude)
+        for key in ("custom", "builtins", "roles"):
+            self.assertEqual(claude[key], old[key])
+        self.assertEqual(json.loads((configs / "codex.json").read_text())["roles"], old["codex"])
         self.hook("spawn_agent", agent_type="architect", reasoning_effort="high")
+        run(self.root, "node", CLI, "render", "--check", check=True)
+        run(self.root, "python3", ".claude/hooks/guard_models.py", "--check", check=True)
+        # Later edits to the old combined file must never override split pins.
+        legacy.write_text("{}")
+        again = run(self.root, "bash", REPO / "update.sh", ".", check=True)
+        self.assertIn("already up to date", again.stdout)
+        self.hook("spawn_agent", agent_type="architect", reasoning_effort="high")
+
+    def test_independent_routing(self):
+        run(self.root, "bash", REPO / "install.sh", "--harness=codex,opencode",
+            "--no-background-subagents-env", ".", check=True)
+        paths = {"claude": ".claude/agents/auditor.md", "codex": ".codex/agents/auditor.toml",
+                 "opencode": ".opencode/agent/auditor.md"}
+        routes = {"claude": "sonnet", "opencode": "openai/gpt-6.2-sol",
+                  "codex": {"model": "gpt-6.3-astra", "model_reasoning_effort": "high"}}
+        guard = ("python3", ".claude/hooks/guard_models.py", "--check")
+        for name, pin in routes.items():
+            prior = {k: (self.root / v).read_bytes() for k, v in paths.items()}
+            path = self.root / "company/models" / (name + ".json")
+            data = json.loads(path.read_text())
+            data["roles"]["auditor"] = pin
+            path.write_text(json.dumps(data))
+            self.assertNotEqual(run(self.root, *guard).returncode, 0)
+            self.assertNotEqual(run(self.root, "node", CLI, "render", "--check").returncode, 0)
+            run(self.root, "node", CLI, "render", "--harness=" + name, check=True)
+            for harness, profile in paths.items():
+                self.assertEqual((self.root / profile).read_bytes() == prior[harness], harness != name)
+            run(self.root, *guard, check=True)
+        self.hook("spawn_agent", agent_type="auditor", model="gpt-6.3-astra", reasoning_effort="high")
+        self.hook("spawn_agent", agent_type="auditor", model="sonnet", block="gpt-6.3-astra")
+        run(self.root, "bash", REPO / "install.sh", "--harness=codex,opencode",
+            "--no-background-subagents-env", ".", check=True)
+        run(self.root, "node", CLI, "render", "--check", check=True)
+        run(self.root, *guard, check=True)
 
     def test_shell(self):
         self.hook("Bash", command="git status")
@@ -260,7 +300,7 @@ class Codex(unittest.TestCase):
 
     def test_real_routing(self):
         self.task()
-        routes = json.loads((self.root / "company/models.json").read_text())["codex"]
+        routes = json.loads((self.root / "company/models/codex.json").read_text())["roles"]
         for role, pin in routes.items():
             with self.subTest(role=role):
                 self.run_cli([{

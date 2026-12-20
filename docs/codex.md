@@ -44,8 +44,8 @@ guards, settings, roles and skill sources. Claude Code itself is optional.
 | view_image, shell path arguments and patches | Check direct paths against the project deny rules. |
 
 The CEO uses your active session settings. Codex reads the seven named
-profiles from `.codex/agents/`. Their defaults come from the `codex` section
-of `company/models.json`.
+profiles from `.codex/agents/`. Their defaults come from
+`company/models/codex.json`.
 
 | Role | Model | Reasoning effort |
 | --- | --- | --- |
@@ -58,8 +58,8 @@ of `company/models.json`.
 | Docs librarian | `gpt-6-luna` | medium |
 | Ideation strategist | `gpt-6.3-astra` | high |
 
-To customize a role, edit its Codex entry in `company/models.json`, run
-the render command below and restart Codex. Model availability depends on
+To customize a role, edit its entry under `roles` in `company/models/codex.json`,
+run `claude-company render --harness=codex` and restart Codex. Model availability depends on
 your account. Use named roles so Codex applies the pins automatically.
 
 Role-specific editing and delegation limits are instructions in Codex.
@@ -92,6 +92,7 @@ node bin/claude-company.js render /path/to/project --check
 
 Update detects installed harnesses, merges project hooks and instructions,
 keeps existing settings and preserves local payload edits for review.
+Upgrades import existing pins from the legacy `company/models.json` once.
 Maintain role and skill text in `.claude/`. After customizing it, run
 `node bin/claude-company.js render /path/to/project` and restart Codex.
 Install writes the shipped role and skill filenames in place. Use update

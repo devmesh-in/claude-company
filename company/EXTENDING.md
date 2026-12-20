@@ -63,8 +63,9 @@ contracts, owned routes, and seams.
 The standing team is architect, tech-lead, developer, qa-engineer, auditor,
 docs-librarian. Phase 0 specs are written by the CEO itself, not by a
 separate role. Two further roles are opt-in: copy the doctrine below into
-`.claude/agents/<role>.md` (with `model:` matching `company/models.json`)
-when the project needs them.
+`.claude/agents/<role>.md` when the project needs them. Add the role to
+each installed harness file under `company/models/`, then run
+`claude-company render` to sync its profiles.
 
 The **architect** is a live default for MULTI-LANE programs only. On a
 single-lane feature, its job (landing the shared contract in code before
