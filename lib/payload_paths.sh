@@ -62,7 +62,8 @@ cc_overwrite_relpaths() {
           "$src_root/.opencode/plugin"
         do
           if [ -d "$d" ]; then
-            find "$d" -type f -not -path '*/node_modules/*' -print
+            # An npm install has node_modules above $d. Only prune below it.
+            find "$d" -type d -name node_modules -prune -o -type f -print
           fi
         done
         for f in \
