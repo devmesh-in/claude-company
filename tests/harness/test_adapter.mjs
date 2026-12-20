@@ -116,6 +116,41 @@ process.stdout.write("\nthe audit verdict reaches guard_provenance (F1)\n")
 }
 
 // --------------------------------------------------------------------------
+process.stdout.write("\nOpenCode model routing\n")
+{
+  const p = makeProject()
+  const agent = path.join(p.root, ".opencode/agent")
+  const models = path.join(p.root, "company/models")
+  fs.mkdirSync(agent, { recursive: true })
+  fs.mkdirSync(models, { recursive: true })
+  fs.mkdirSync(path.join(p.root, ".claude/agents"))
+  fs.writeFileSync(path.join(p.root, ".claude/agents/auditor.md"), "role")
+  fs.writeFileSync(path.join(agent, "auditor.md"), "---\nmode: subagent\n---")
+  const current = {}
+  const client = { config: { get: async () => ({ data: { agent: { auditor: current } } }) } }
+  const hooks = await CompanyHarness({ client, directory: p.root, worktree: p.root })
+  const allowed = async (pin, model, override) => {
+    fs.writeFileSync(path.join(models, "opencode.json"), JSON.stringify({ roles: { auditor: pin } }))
+    current.model = model
+    try {
+      await hooks["tool.execute.before"]({ tool: "task", sessionID: "r" },
+        { args: { subagent_type: "auditor", model: override } })
+      return true
+    } catch (error) {
+      if (!error.message.includes("opencode.json")) throw error
+      return false
+    }
+  }
+  is("a missing company role cannot bypass routing", !await allowed(undefined))
+  is("inherit permits an unpinned agent", await allowed("inherit"))
+  is("inherit rejects unexpected pins", !await allowed("inherit", "openai/a"))
+  is("an explicit provider/model is allowed", await allowed("openai/a", "openai/a"))
+  is("an explicit pin cannot silently inherit", !await allowed("openai/a"))
+  is("the effective model must match", !await allowed("openai/a", "openai/b"))
+  is("an override cannot contradict the pin", !await allowed("openai/a", "openai/a", "openai/b"))
+  p.cleanup()
+}
+
 process.stdout.write("\nfail-closed wiring (FR-HA-10, FR-HA-11, F4)\n")
 
 {

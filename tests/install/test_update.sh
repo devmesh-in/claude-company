@@ -449,7 +449,7 @@ print(json.dumps(v,sort_keys=True))' "$@"
 # 12a. builtins STRIPPED + a custom top-level key -> injected, all else kept,
 # prior file backed up.
 TM1="$WORK/tm1"; fresh_install "$TM1"
-MJ="$TM1/company/models.json"
+MJ="$TM1/company/models/claude.json"
 python3 - "$MJ" <<'PY'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p))
@@ -471,34 +471,34 @@ check "builtins injected"           mj_has_builtins "$MJ"
 [ "$(mj_get "$MJ" version)" = "$VERSION_BEFORE" ] && pass "version preserved" || fail "version preserved"
 [ "$(mj_get "$MJ" myTeamKey)" = "$CUSTOM_BEFORE" ] && pass "custom key value preserved" || fail "custom key value preserved"
 # injected builtins equal the packaged template's builtins (read, never hardcoded)
-[ "$(mj_get "$MJ" builtins)" = "$(mj_get "$REPO/company/models.json" builtins)" ] \
+[ "$(mj_get "$MJ" builtins)" = "$(mj_get "$REPO/company/models/claude.json" builtins)" ] \
   && pass "injected builtins match packaged template" || fail "injected builtins match packaged template"
 check "backup dir created"          test -d "$TM1/company/state/.update-backups"
-BKM="$(find "$TM1/company/state/.update-backups" -name 'models.json' | head -1)"
+BKM="$(find "$TM1/company/state/.update-backups" -name 'claude.json' | head -1)"
 [ -n "$BKM" ] && pass "backup holds the prior models.json" || fail "backup holds the prior models.json"
 nott "backup copy has no builtins (it is the pre-inject file)" mj_has_builtins "$BKM"
 nott "no .new for models.json"      test -e "$MJ.new"
 
 # 12b. a SECOND update leaves models.json byte-unchanged and writes no new backup.
 H_AFTER1="$(hashf "$MJ")"
-N_BK_BEFORE="$(find "$TM1/company/state/.update-backups" -name 'models.json' | wc -l | tr -d ' ')"
+N_BK_BEFORE="$(find "$TM1/company/state/.update-backups" -name 'claude.json' | wc -l | tr -d ' ')"
 bash "$REPO/update.sh" "$TM1" >/dev/null 2>&1; RC=$?
 [ "$RC" -eq 0 ] && pass "second update exits 0" || fail "second update exits 0 (rc=$RC)"
 [ "$H_AFTER1" = "$(hashf "$MJ")" ] && pass "second update leaves models.json byte-unchanged" || fail "second update leaves models.json byte-unchanged"
-N_BK_AFTER="$(find "$TM1/company/state/.update-backups" -name 'models.json' | wc -l | tr -d ' ')"
+N_BK_AFTER="$(find "$TM1/company/state/.update-backups" -name 'claude.json' | wc -l | tr -d ' ')"
 [ "$N_BK_BEFORE" = "$N_BK_AFTER" ] && pass "second update writes no new models.json backup" || fail "second update writes no new models.json backup"
 
 # 12c. models.json DELETED -> restored via config-if-absent (template already
 # carries builtins) and the merge no-ops.
 TM3="$WORK/tm3"; fresh_install "$TM3"
-MJ3="$TM3/company/models.json"
+MJ3="$TM3/company/models/claude.json"
 rm -f "$MJ3"
 bash "$REPO/update.sh" "$TM3" >/dev/null 2>&1; RC=$?
 [ "$RC" -eq 0 ] && pass "restore flow exits 0" || fail "restore flow exits 0 (rc=$RC)"
 check "models.json restored"                test -f "$MJ3"
 check "restored models.json valid JSON"     python3 -m json.tool "$MJ3"
 check "restored models.json has builtins"   mj_has_builtins "$MJ3"
-check "restored equals packaged template"   cmp -s "$MJ3" "$REPO/company/models.json"
+check "restored equals packaged template"   cmp -s "$MJ3" "$REPO/company/models/claude.json"
 nott  "no .new for a restored models.json"  test -e "$MJ3.new"
 
 # --- 13. legacy field install survives an update (FR-MST-29, BR-MST-11) ----

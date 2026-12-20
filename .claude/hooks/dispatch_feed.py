@@ -48,7 +48,7 @@ def load_manifest(root):
 
 
 def roster(root):
-    """Sorted union of manifest verifier+builder roles and models.json roles.
+    """Sorted union of manifest verifier+builder roles and all harness roles.
 
     Never raises; returns [] on any trouble.
     """
@@ -62,15 +62,10 @@ def roster(root):
                     for v in vals:
                         if v:
                             roles.add(v)
-        models = c.read_json_file(
-            os.path.join(root, "company", "models.json")
-        )
-        if isinstance(models, dict):
-            mroles = models.get("roles")
-            if isinstance(mroles, dict):
-                for k in mroles:
-                    if k:
-                        roles.add(k)
+        for harness in ("claude", "codex", "opencode"):
+            models = c.model_config(root, harness)
+            if isinstance(models, dict) and isinstance(models.get("roles"), dict):
+                roles.update(name for name in models["roles"] if name)
         return sorted(roles)
     except Exception:
         return []

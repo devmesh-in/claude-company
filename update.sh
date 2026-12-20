@@ -204,7 +204,9 @@ fi
 HASH_CACHE="$(mktemp -d -t cc-upd-hash.XXXXXX)"
 trap 'rm -rf "$HASH_CACHE"' EXIT
 cc_overwrite_relpaths "$SRC" "$TARGET_HARNESSES" > "$HASH_CACHE/relpaths"
-python3 "$MANIFEST_HELPER" hashtree --root "$SRC" < "$HASH_CACHE/relpaths" \
+PAYLOAD="$HASH_CACHE/payload"
+python3 "$SRC/lib/merge-models.py" "$SRC" "$TARGET" "$PAYLOAD" "$TARGET_HARNESSES" < "$HASH_CACHE/relpaths" || die3 "could not prepare routing"
+python3 "$MANIFEST_HELPER" hashtree --root "$PAYLOAD" < "$HASH_CACHE/relpaths" \
   > "$HASH_CACHE/pkg"
 python3 "$MANIFEST_HELPER" hashtree --root "$TARGET" < "$HASH_CACHE/relpaths" \
   > "$HASH_CACHE/tgt"
@@ -228,7 +230,7 @@ while IFS= read -r rel; do
     n_restored=$((n_restored + 1))
     if [ "$CHECK" != "1" ]; then
       safe_mkdir "$(dirname "$TARGET/$rel")"
-      safe_cp "$SRC/$rel" "$TARGET/$rel"
+      safe_cp "$PAYLOAD/$rel" "$TARGET/$rel"
     fi
   elif [ "$tgt" = "$pkg" ]; then
     # Already exactly the packaged bytes - nothing to do.
@@ -239,7 +241,7 @@ while IFS= read -r rel; do
     plan OVERRIDE "$rel"
     n_updated=$((n_updated + 1))
     if [ "$CHECK" != "1" ]; then
-      safe_cp "$SRC/$rel" "$TARGET/$rel"
+      safe_cp "$PAYLOAD/$rel" "$TARGET/$rel"
     fi
   elif [ -n "$base" ] && [ "$tgt" = "$base" ]; then
     # Pristine since install (matches the recorded baseline) - safe to update.
@@ -247,7 +249,7 @@ while IFS= read -r rel; do
     n_updated=$((n_updated + 1))
     if [ "$CHECK" != "1" ]; then
       backup_file "$rel"
-      safe_cp "$SRC/$rel" "$TARGET/$rel"
+      safe_cp "$PAYLOAD/$rel" "$TARGET/$rel"
     fi
   else
     # OQ-UPD-02 assumption: with no manifest, base is always "" so every
@@ -261,7 +263,7 @@ while IFS= read -r rel; do
 "
     if [ "$CHECK" != "1" ]; then
       safe_mkdir "$(dirname "$TARGET/$rel")"
-      safe_cp "$SRC/$rel" "$TARGET/$rel.new"
+      safe_cp "$PAYLOAD/$rel" "$TARGET/$rel.new"
     fi
   fi
 done < "$HASH_CACHE/relpaths"
@@ -289,7 +291,7 @@ while IFS= read -r rel; do
 done < <(cc_retired_relpaths)
 
 # --- copy_if_absent config (FR-UPD-07) ------------------------------------
-# gates.config, frozen-surfaces.json, models.json: restore only if the target
+# gates.config, frozen-surfaces.json: restore only if the target
 # lacks them; never overwrite, never back up.
 # OQ-UPD-08 assumption: update never reads or writes gate detection or gate
 # results - it only ships the config file itself when absent, and never touches
@@ -314,7 +316,6 @@ config_if_absent() {
 }
 config_if_absent "company/gates.config"
 config_if_absent "company/frozen-surfaces.json"
-config_if_absent "company/models.json"
 
 # issue-64: provenance.json is copy_if_absent for INSTALL only. update must
 # NEVER create it - an update must not switch a project's enforcement regime
@@ -585,14 +586,10 @@ PY
 # decides create / no-op / backup+replace against the real target.
 finalize_merge "CLAUDE.md" "$CLAUDE_TMP"
 
-# 4. Apply the same additive routing migration as install, on a preview copy.
-MODELS_SRC="$SRC/company/models.json"
-if [ -f "$MODELS_SRC" ] && [ -f "$TARGET/company/models.json" ]; then
-  MODELS_TMP="$(mktemp)"
-  cp "$TARGET/company/models.json" "$MODELS_TMP"
-  python3 "$SRC/lib/merge-models.py" "$MODELS_SRC" "$MODELS_TMP" "$TARGET_HARNESSES"
-  finalize_merge "company/models.json" "$MODELS_TMP"
-fi
+# Per-harness routing is merged separately from the generated profiles.
+for config in "$PAYLOAD"/company/models/*.json; do
+  finalize_merge "company/models/${config##*/}" "$config"
+done
 
 # --- manifest rewrite (FR-UPD-10) -----------------------------------------
 # After a successful non-check apply, re-stamp the manifest to the PACKAGED
@@ -602,7 +599,7 @@ fi
 if [ "$CHECK" != "1" ]; then
   safe_mkdir "$TARGET/company/state"
   if ! cc_overwrite_relpaths "$SRC" "$TARGET_HARNESSES" \
-      | python3 "$MANIFEST_HELPER" build --version "$PKG_VERSION" --root "$SRC" \
+      | python3 "$MANIFEST_HELPER" build --version "$PKG_VERSION" --root "$PAYLOAD" \
       > "$MANIFEST"; then
     die3 "failed to rewrite manifest: $MANIFEST"
   fi

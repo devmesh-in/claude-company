@@ -146,9 +146,18 @@ MANIFEST_ENUM="$SRC/lib/payload_paths.sh"
 # shellcheck source=/dev/null
 [ -f "$MANIFEST_ENUM" ] && . "$MANIFEST_ENUM"
 
+# Stage profiles with the target's pins before overwriting any files.
+PAYLOAD="$SRC"
+if [ -f "$SRC/company/models/claude.json" ]; then
+  PAYLOAD="$(mktemp -d -t cc-install.XXXXXX)"
+  trap 'rm -rf "$PAYLOAD"' EXIT
+  cc_overwrite_relpaths "$SRC" "$HARNESSES" | python3 "$SRC/lib/merge-models.py" "$SRC" "$TARGET" "$PAYLOAD" "$HARNESSES"
+  copy_tree_overwrite "$PAYLOAD/company/models" "$TARGET/company/models"
+fi
+
 # --- 1. agents, hooks, skills (ours - update in place) --------------------
 info "Installing agents, hooks, and skills"
-copy_tree_overwrite "$SRC/.claude/agents"  "$TARGET/.claude/agents"
+copy_tree_overwrite "$PAYLOAD/.claude/agents"  "$TARGET/.claude/agents"
 copy_tree_overwrite "$SRC/.claude/hooks"   "$TARGET/.claude/hooks"
 copy_tree_overwrite "$SRC/.claude/skills"  "$TARGET/.claude/skills"
 
@@ -163,8 +172,8 @@ if harness_selected codex; then
     copy_overwrite "$tmp" "$TARGET/$rel"
     rm -f "$tmp"
   done
-  cc_codex_relpaths "$SRC" | while IFS= read -r path; do
-    copy_overwrite "$path" "$TARGET/${path#$SRC/}"
+  cc_codex_relpaths "$PAYLOAD" | while IFS= read -r path; do
+    copy_overwrite "$path" "$TARGET/${path#$PAYLOAD/}"
   done
 fi
 
@@ -176,7 +185,7 @@ if harness_selected opencode; then
   info "Installing the opencode harness"
   copy_tree_overwrite "$SRC/.opencode/plugin"  "$TARGET/.opencode/plugin"
   copy_tree_overwrite "$SRC/.opencode/lib"     "$TARGET/.opencode/lib"
-  copy_tree_overwrite "$SRC/.opencode/agent"   "$TARGET/.opencode/agent"
+  copy_tree_overwrite "$PAYLOAD/.opencode/agent"   "$TARGET/.opencode/agent"
   copy_tree_overwrite "$SRC/.opencode/command" "$TARGET/.opencode/command"
   copy_overwrite "$SRC/.opencode/opencode.json" "$TARGET/.opencode/opencode.json"
   # Marks .opencode/*.js as ES modules for plain node. opencode and bun infer
@@ -230,11 +239,6 @@ copy_tree_overwrite "$SRC/company/templates"   "$TARGET/company/templates"
 info "Installing project config and state (existing files preserved)"
 copy_if_absent "$SRC/company/gates.config"           "$TARGET/company/gates.config"
 copy_if_absent "$SRC/company/frozen-surfaces.json"   "$TARGET/company/frozen-surfaces.json"
-copy_if_absent "$SRC/company/models.json"            "$TARGET/company/models.json"
-# Add missing model sections on pre-existing installs without replacing user settings.
-if [ -f "$SRC/company/models.json" ] && [ -f "$TARGET/company/models.json" ]; then
-  python3 "$SRC/lib/merge-models.py" "$SRC/company/models.json" "$TARGET/company/models.json" "$HARNESSES"
-fi
 # issue-64: ship provenance.json copy_if_absent so a fresh install arms the
 # delegation enforcer by default (present is never touched, not in the manifest).
 copy_if_absent "$SRC/company/provenance.json"        "$TARGET/company/provenance.json"
@@ -471,7 +475,7 @@ else
   . "$MANIFEST_ENUM"
   MANIFEST_DST="$TARGET/company/state/install-manifest.json"
   if cc_overwrite_relpaths "$SRC" "$HARNESSES" \
-      | python3 "$MANIFEST_HELPER" build --version "$PKG_VERSION" --root "$SRC" \
+      | python3 "$MANIFEST_HELPER" build --version "$PKG_VERSION" --root "$PAYLOAD" \
       > "$MANIFEST_DST" 2>/dev/null; then
     ok "company/state/install-manifest.json"
   else

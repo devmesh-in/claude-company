@@ -118,13 +118,15 @@ check "skills are NOT duplicated under .opencode" \
   test ! -d "$REPO/.opencode/skill" -a ! -d "$REPO/.opencode/skills"
 
 # --- model routing ---------------------------------------------------------
-printf '\nroles inherit the session model (FR-HA-15)\n'
-check "no company agent pins a model" python3 -c "
-import json,sys
-cfg=json.load(open('$CFG'))
-pinned={k:v.get('model') for k,v in (cfg.get('agent') or {}).items() if v.get('model')}
-print(pinned) if pinned else None
-sys.exit(1 if pinned else 0)"
+printf '\nOpenCode model routing\n'
+check "resolved agent models match the OpenCode manifest" \
+  python3 - "$REPO/company/models/opencode.json" "$CFG" <<'PY'
+import json, sys
+roles = json.load(open(sys.argv[1]))["roles"]
+agents = json.load(open(sys.argv[2]))["agent"]
+sys.exit(0 if roles and all(name in agents and (agents[name].get("model") or "inherit") == pin
+                             for name, pin in roles.items()) else 1)
+PY
 
 check "tech-lead may spawn only developer and qa-engineer" python3 -c "
 import json,sys

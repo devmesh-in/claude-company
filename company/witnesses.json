@@ -66,15 +66,6 @@
       "added_at": "2026-07-09T21:25:22Z"
     },
     {
-      "id": "W-014",
-      "task": "cli-update",
-      "file": "update.sh",
-      "must_contain": "safe_cp \"$SRC/$rel\" \"$TARGET/$rel.new\"",
-      "regex": false,
-      "why": "The never-clobber core invariant: user-modified payload goes to a .new sibling, never over the user file",
-      "added_at": "2026-07-14T22:13:07Z"
-    },
-    {
       "id": "W-015",
       "task": "cli-update",
       "file": "update.sh",
@@ -171,15 +162,6 @@
       "must_contain": "def check_spawn_wiring",
       "regex": false,
       "why": "run_check wiring assertion - regression means the models gate reads green while Task|Agent enforcement is unwired (code-without-wiring)",
-      "added_at": "2026-07-22T15:23:53Z"
-    },
-    {
-      "id": "W-027",
-      "task": "model-routing-arming",
-      "file": "update.sh",
-      "must_contain": "BYTE-IDENTICAL to the",
-      "regex": false,
-      "why": "models.json merge heredoc coupling marker - install and update must migrate identically",
       "added_at": "2026-07-22T15:23:53Z"
     },
     {
@@ -316,7 +298,34 @@
       "regex": false,
       "why": "Commit returns after frozen-drift without reading the stamp. Revert this continue and git commit is stamp-gated again, which parallel ownership cannot satisfy.",
       "added_at": "2026-08-25T11:53:47Z"
+    },
+    {
+      "id": "W-045",
+      "task": "per-harness-models",
+      "file": "install.sh",
+      "must_contain": "python3 \"$SRC/lib/merge-models.py\"",
+      "regex": false,
+      "why": "Install and update must use the same migration and profile rendering code to preserve per-harness model choices.",
+      "added_at": "2026-12-20T06:21:03Z"
+    },
+    {
+      "id": "W-046",
+      "task": "per-harness-models",
+      "file": "update.sh",
+      "must_contain": "python3 \"$SRC/lib/merge-models.py\"",
+      "regex": false,
+      "why": "Install and update must use the same migration and profile rendering code to preserve per-harness model choices.",
+      "added_at": "2026-12-20T06:21:03Z"
+    },
+    {
+      "id": "W-047",
+      "task": "per-harness-models",
+      "file": "update.sh",
+      "must_contain": "safe_cp \"$PAYLOAD/$rel\" \"$TARGET/$rel.new\"",
+      "regex": false,
+      "why": "Preserve files with local changes and write the proposed payload beside them.",
+      "added_at": "2026-12-20T06:21:44Z"
     }
   ],
-  "checksum": "498baf0d21cd4c7ca4dcacec423a98c35ab1feef7f8701bd9d8e5bdcb117d742"
+  "checksum": "b92d3db6dd7fe9029660efcebeafa20f94f7faa83a7b2c46dacb9c2e8d8b1b87"
 }

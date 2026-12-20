@@ -1,0 +1,13 @@
+{
+  "$comment": "Use inherit or a provider/model ID per OpenCode role. The CEO inherits the session settings.",
+  "version": 1,
+  "roles": {
+    "architect": "inherit",
+    "tech-lead": "inherit",
+    "developer": "inherit",
+    "qa-engineer": "inherit",
+    "auditor": "inherit",
+    "docs-librarian": "inherit",
+    "ideation-strategist": "inherit"
+  }
+}

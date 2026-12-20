@@ -74,9 +74,7 @@ Each role is one markdown file in `.claude/agents/`. The file's frontmatter sets
 
 - **Adjust a role**: edit its file. Keep instructions short and explain why a rule exists; agents follow reasons better than bare orders.
 - **Add a role**: copy the closest existing file, rename it, and describe when it should be used in the `description` field. The CEO dispatches based on that description.
-- **Change models**: routing is declared in `company/models.json`, one line per role, and enforced by a hook - a spawn that overrides a role's model, or an edit that changes an agent's `model:` frontmatter away from the manifest, gets blocked until you change the manifest first. That makes every routing change a deliberate, recorded decision instead of silent drift. Your main session (the CEO) is not in the manifest; it runs whatever model you launched Claude Code with.
-
-  Two pieces of advice from how we run it: give the CEO the strongest model you have - it does the judgment work (verification, arbitration, judging evidence) - and keep workers on `opus`. On a tighter budget, downshift roles in the manifest to `sonnet`: developers tolerate it best, the auditor worst. Check agreement anytime with `python3 .claude/hooks/guard_models.py --check`.
+- [Configure models by harness](#model-routing) and run `claude-company render` to apply the changes.
 
 - **Dispatch feed, not a commit gate**: `company/provenance.json` still lists verifier and builder roles so the session pin can name them. A fresh install ships it. Deleting it just empties that roster; it no longer arms a commit-blocking enforcer. An `update` never creates the file if a project lacks it.
 
@@ -116,9 +114,38 @@ In the interactive installer it is a checkbox on the Options screen, pre-checked
 
 **What opencode adds.** `.opencode/` holds the adapter plus a generated view of your roles and skills: `agent/*.md` mirror `.claude/agents/` with the frontmatter translated, and `command/*.md` give each skill a `/slash` affordance. All of it is generated - edit the source under `.claude/` and re-render with `npx claude-company render`. Do that after any change to a role or a skill, or the two harnesses drift: your customized role on Claude Code, the shipped one on opencode.
 
-**Two differences worth knowing.**
+### Model routing
 
-Models: on Claude Code, roles are pinned per role in `company/models.json` and a hook blocks drift. On opencode, every role inherits whatever model you launched the session with, and the adapter blocks any role that tries to pin one. Same principle - no role reasons at a different level than another - enforced by the absence of a pin rather than by a manifest.
+The CEO uses the active session. Edit a role under `roles` in the file for
+the harness you want to change. For example, these auditor entries can all
+be active in one checkout.
+
+| Harness | File | Example auditor entry |
+| --- | --- | --- |
+| Claude Code | `company/models/claude.json` | `"auditor": "opus"` |
+| Codex | `company/models/codex.json` | `"auditor": {"model": "gpt-6.2-sol", "model_reasoning_effort": "xhigh"}` |
+| OpenCode | `company/models/opencode.json` | `"auditor": "openai/gpt-6.2-sol"` |
+
+Claude Code also reads `builtins` for roles such as Explore. OpenCode
+defaults each role to `"inherit"`, which leaves the model selection to the
+session. To pin a model, use an available `provider/model` ID.
+
+Apply one harness or omit `--harness` to render all installed profiles.
+Restart the affected client after rendering.
+
+```bash
+claude-company render --harness=codex
+claude-company render --check
+python3 .claude/hooks/guard_models.py --check
+```
+
+Install and update import settings from legacy `company/models.json` when
+the corresponding split file is absent. They leave the old file untouched.
+Existing split files take precedence. Run `claude-company update --check`
+to preview the migration. The shared Claude Code profiles always install
+alongside the selected harnesses.
+
+### OpenCode conventions
 
 Canon: opencode's automatic walk reads `CLAUDE.md` only when there is no `AGENTS.md`. You do not have to do anything about that - the generated `.opencode/opencode.json` names `CLAUDE.md` in its `instructions` array, and instruction files are combined with `AGENTS.md` rather than replaced by it, so your canon reaches opencode sessions whether or not the project has an `AGENTS.md`. If you delete that line from `opencode.json`, and the project has an `AGENTS.md`, the canon silently stops arriving.
 

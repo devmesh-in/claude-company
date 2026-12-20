@@ -75,6 +75,16 @@ check "selecting opencode adds generated commands" grep -q '\.opencode/command/c
 # a lib/ directory they do not have.
 refute "the opencode MODULE.md is not payload" grep -q '\.opencode/MODULE\.md' "$BOTH_SET"
 
+# npm and npx put the entire package beneath node_modules. Filter only
+# dependencies inside the payload, never the parent of the package itself.
+NPM_ROOT="$WORK/node_modules/claude-company"
+mkdir -p "$NPM_ROOT/.opencode/agent/node_modules/nested"
+cp "$REPO/.opencode/agent/developer.md" "$NPM_ROOT/.opencode/agent/"
+touch "$NPM_ROOT/.opencode/agent/node_modules/nested/internal.js"
+cc_overwrite_relpaths "$NPM_ROOT" claude,opencode > "$WORK/npm-list"
+check "npm install includes OpenCode profiles" grep -Fxq '.opencode/agent/developer.md' "$WORK/npm-list"
+refute "nested dependencies stay out of the payload" grep -q node_modules "$WORK/npm-list"
+
 # --- install ---------------------------------------------------------------
 printf '\ninstall honours the selection (FR-HA-17)\n'
 

@@ -1,0 +1,34 @@
+{
+  "$comment": "Codex profiles set both model and reasoning effort. The CEO inherits the session settings.",
+  "version": 1,
+  "roles": {
+    "architect": {
+      "model": "gpt-6.3-astra",
+      "model_reasoning_effort": "xhigh"
+    },
+    "tech-lead": {
+      "model": "gpt-6.2-sol",
+      "model_reasoning_effort": "high"
+    },
+    "developer": {
+      "model": "gpt-6.2-sol",
+      "model_reasoning_effort": "medium"
+    },
+    "qa-engineer": {
+      "model": "gpt-6.1-terra",
+      "model_reasoning_effort": "high"
+    },
+    "auditor": {
+      "model": "gpt-6.2-sol",
+      "model_reasoning_effort": "xhigh"
+    },
+    "docs-librarian": {
+      "model": "gpt-6-luna",
+      "model_reasoning_effort": "medium"
+    },
+    "ideation-strategist": {
+      "model": "gpt-6.3-astra",
+      "model_reasoning_effort": "high"
+    }
+  }
+}
